@@ -542,10 +542,28 @@ async function repaginarDesbordes(box,keepPorHijo){
   var ALTO_PAGINA_PX=ptToPx(841.9); // alto de una hoja A4 completa (el mismo valor que usa docx-preview para el min-height de cada <section>)
   await nextFrame();
   var secciones=Array.from(box.querySelectorAll('section'));
+  // «mantener con el siguiente» viene por hijo de primer nivel de TODO el documento: se reparte por secciones con un desplazamiento
+  var desplazamientos=[], totalHijos=0;
+  secciones.forEach(function(sc){var a=sc.querySelector('article');desplazamientos.push(totalHijos);totalHijos+=a?a.children.length:0;});
+  var keepValido=keepPorHijo.length===totalHijos;
   for(var s=0;s<secciones.length;s++){
     var sec=secciones[s];
     var totalH=sec.getBoundingClientRect().height;
     if(totalH<=ALTO_PAGINA_PX+1) continue; // cabe en una hoja, no hay que tocarla
+    // Una página de Word que en el navegador se pasa por poco (tablas o interlineado unas décimas más altos) NO debe partirse:
+    // eso creaba una hoja casi vacía con una sola línea, y luego el salto de página de la plantilla otra hoja en blanco.
+    // Primero se quitan las líneas en blanco del final de la página y, si aún sobra, se comprime ligeramente (máx. un 10 %).
+    if(totalH<=ALTO_PAGINA_PX*1.10){
+      var art0=sec.querySelector('article');
+      while(art0&&totalH>ALTO_PAGINA_PX+1&&art0.lastElementChild&&art0.lastElementChild.tagName==='P'&&!art0.lastElementChild.textContent.trim()&&!art0.lastElementChild.querySelector('svg,img,table')){
+        art0.removeChild(art0.lastElementChild);totalH=sec.getBoundingClientRect().height;
+      }
+      if(art0&&totalH>ALTO_PAGINA_PX+1){
+        var aH=art0.getBoundingClientRect().height, aW=art0.getBoundingClientRect().width, f=(aH-(totalH-ALTO_PAGINA_PX)-1)/aH;
+        if(f>0.88){art0.style.zoom=String(f);art0.style.width=(aW/f)+'px';totalH=sec.getBoundingClientRect().height;}
+      }
+      if(totalH<=ALTO_PAGINA_PX+1) continue;
+    }
     var article=sec.querySelector('article');
     if(!article||!article.children.length) continue;
     var header=sec.querySelector('header'), footer=sec.querySelector('footer');
@@ -557,8 +575,9 @@ async function repaginarDesbordes(box,keepPorHijo){
     var inicioArticulo=article.getBoundingClientRect().top;
     var finesRelativos=hijos.map(function(hijo){ return hijo.getBoundingClientRect().bottom-inicioArticulo; });
     // 2ª pasada: decidir en qué hijo corta cada hoja (un título con «mantener con el siguiente» no se queda solo al final de hoja)
-    var usarKeep=keepPorHijo.length===hijos.length; // si no cuadra el recuento con el DOM, no se toca nada
-    var esKeep=function(nodo,idx){return usarKeep&&!!keepPorHijo[idx];};
+    var usarKeep=keepValido; // si no cuadra el recuento con el DOM, no se toca nada
+    var desp=desplazamientos[s];
+    var esKeep=function(nodo,idx){return usarKeep&&!!keepPorHijo[desp+idx];};
     var cortes=[], inicioIdx=0, inicioPos=0;
     for(var h=0;h<hijos.length;h++){
       if((finesRelativos[h]-inicioPos)>disponiblePorHoja && h>inicioIdx){
