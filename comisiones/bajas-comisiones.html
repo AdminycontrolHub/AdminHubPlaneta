@@ -110,7 +110,7 @@ const normalize = (s) =>
     .replace(/[\u0300-\u036f]/g, "")
     .trim();
 
-const CODE_RE = /^\d{4,}$/;
+const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._\-\/]*$/;
 
 function tokenize(name) {
   return normalize(name)
@@ -121,7 +121,7 @@ function tokenize(name) {
 
 function parseTramo(raw) {
   if (raw === null || raw === undefined || raw === "") return null;
-  if (typeof raw === "number") return raw <= 1 ? raw * 100 : raw;
+  if (typeof raw === "number") return Math.round((raw <= 1 ? raw * 100 : raw) * 10000) / 10000;
   const s = String(raw).replace("%", "").replace(",", ".").trim();
   const n = parseFloat(s);
   return isNaN(n) ? null : n;
@@ -191,6 +191,25 @@ const MONTH_NAME_MAP = {
   diciembre: "12", dic: "12",
 };
 
+// Normaliza cualquier formato de mes a "YYYY-MM" (2026-04, 04/2026, ABR 2026, abril-2026, fecha Excel...)
+function normMes(raw) {
+  if (raw === null || raw === undefined || raw === "") return "";
+  if (typeof raw === "number" && raw > 20000 && raw < 80000) {
+    const d = new Date(Math.round((raw - 25569) * 86400 * 1000));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  }
+  const t = normalize(raw);
+  let m = t.match(/(20\d{2})\D{0,3}(0?[1-9]|1[0-2])(?!\d)/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}`;
+  m = t.match(/(?:^|\D)(0?[1-9]|1[0-2])\D{1,3}(20\d{2})/);
+  if (m) return `${m[2]}-${m[1].padStart(2, "0")}`;
+  const y = t.match(/20\d{2}/);
+  for (const [name, num] of Object.entries(MONTH_NAME_MAP)) {
+    if (new RegExp(`(^|[^a-z])${name}($|[^a-z])`).test(t) && y) return `${y[0]}-${num}`;
+  }
+  return String(raw).trim();
+}
+
 function parseMesFromFileName(fileName) {
   if (!fileName) return null;
   const base = fileName.replace(/\.[^.]+$/, "");
@@ -225,24 +244,68 @@ function fmtEURShort(n) {
   return fmtEUR(n);
 }
 
-// best-match a free-text name against known advisors (used for asesor / jefe / director)
+// ---- name matching (tolerant): accents, order, extra/missing middle names, 1-letter typos ----
+const _tokCache = new Map();
+function tokensOf(name) {
+  let t = _tokCache.get(name);
+  if (!t) {
+    t = tokenize(name);
+    _tokCache.set(name, t);
+  }
+  return t;
+}
+function oneEdit(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+function tokenEq(a, b) {
+  if (a === b) return true;
+  return a.length >= 5 && b.length >= 5 && oneEdit(a, b);
+}
+function overlap(from, into) {
+  let n = 0;
+  for (const t of from) if (into.some((x) => tokenEq(t, x))) n++;
+  return n;
+}
+
 function matchPerson(advisors, freeName, equipoHint) {
   const nameTokens = tokenize(freeName);
   if (nameTokens.length === 0) return null;
-  let best = null;
-  let bestScore = -1;
+  const cands = [];
   for (const a of Object.values(advisors)) {
-    const aTokens = new Set(tokenize(a.nombre));
-    const allFound = nameTokens.every((t) => aTokens.has(t));
-    if (!allFound) continue;
-    let score = nameTokens.length;
+    const aTokens = tokensOf(a.nombre);
+    if (aTokens.length === 0) continue;
+    const ncount = overlap(nameTokens, aTokens);
+    if (ncount === 0) continue;
+    const acount = overlap(aTokens, nameTokens);
+    const nameInAdvisor = ncount === nameTokens.length;
+    const advisorInName = acount === aTokens.length && aTokens.length >= 2;
+    const mostly = ncount >= 2 && ncount >= 0.6 * nameTokens.length && acount >= 2;
+    if (!nameInAdvisor && !advisorInName && !mostly) continue;
+    let score = ncount * 2 + acount + (nameInAdvisor ? 3 : 0) + (advisorInName ? 2 : 0);
     if (equipoHint && a.equipo && normalize(a.equipo) === normalize(equipoHint)) score += 2;
-    if (score > bestScore) {
-      bestScore = score;
-      best = a.codigo;
-    }
+    cands.push({ codigo: a.codigo, score });
   }
-  return best;
+  if (cands.length === 0) return null;
+  cands.sort((x, y) => y.score - x.score);
+  if (cands.length > 1 && cands[0].score === cands[1].score && nameTokens.length <= 1) return null;
+  return cands[0].codigo;
+}
+
+function suggestNames(advisors, freeName, max = 3) {
+  const nameTokens = tokenize(freeName).filter((t) => t.length >= 3);
+  if (nameTokens.length === 0) return [];
+  const out = [];
+  for (const a of Object.values(advisors)) {
+    const aTokens = tokensOf(a.nombre);
+    const n = overlap(nameTokens, aTokens);
+    if (n > 0) out.push({ nombre: a.nombre, score: n * 2 + overlap(aTokens, nameTokens) });
+  }
+  return out.sort((x, y) => y.score - x.score).slice(0, max).map((x) => x.nombre);
 }
 
 function simpleHash(str) {
@@ -369,35 +432,52 @@ function App() {
         const wb = XLSX.read(e.target.result, { type: "array" });
         let addedRows = 0;
         const monthsSeen = new Set();
+        const ignoredSheets = [];
+        const perSheet = [];
+        let emptyTramo = 0;
+        let skippedRows = 0;
+        const skippedSamples = [];
         const newDb = { ...db, advisors: { ...db.advisors } };
 
         wb.SheetNames.forEach((sheetName) => {
           const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: "" });
-          const headerIdx = findHeaderRow(rows, [(c) => c.includes("codigo"), (c) => c.includes("nombre")]);
-          if (headerIdx === -1) return;
+          const headerIdx = findHeaderRow(rows, [(c) => c.includes("codigo") || c.startsWith("cod") || c === "id" || c.includes("asesor"), (c) => c.includes("nombre") || c.includes("apellido")]);
+          if (headerIdx === -1) { if (rows.length) ignoredSheets.push(sheetName + " (sin cabecera de código/nombre)"); return; }
           const headerNorm = rows[headerIdx].map(normalize);
 
           const idx = {
-            codigo: findCol(headerNorm, (h) => h.includes("codigo")),
-            nombre: findCol(headerNorm, (h) => h.includes("nombre")),
+            codigo: (() => { let i = findCol(headerNorm, (h) => h.includes("codigo")); if (i === -1) i = findCol(headerNorm, (h) => h.startsWith("cod")); if (i === -1) i = findCol(headerNorm, (h) => h === "id"); return i; })(),
+            nombre: findCol(headerNorm, (h) => h.includes("nombre") || h.includes("apellido")),
             equipo: findCol(headerNorm, (h) => h === "equipo"),
             categoria: findCol(headerNorm, (h) => h.includes("categoria")),
-            tramo: findCol(headerNorm, (h) => h.includes("tramo")),
+            tramo: findCol(headerNorm, (h) => h.includes("tramo") && h.includes("comis")) !== -1 ? findCol(headerNorm, (h) => h.includes("tramo") && h.includes("comis")) : findCol(headerNorm, (h) => h.includes("tramo")),
+            tramoAll: headerNorm.map((h, i) => (h.includes("tramo") ? i : -1)).filter((i) => i !== -1),
             totalPuntos: findCol(headerNorm, (h) => h.includes("total") && h.includes("punto")),
             factNeta: findCol(headerNorm, (h) => h.includes("fact")),
             matriculas: findCol(headerNorm, (h) => h.includes("matricul")),
             mes: findCol(headerNorm, (h) => h.includes("mes")),
           };
-          if (idx.codigo === -1 || idx.nombre === -1) return;
+          if (idx.nombre === -1) { ignoredSheets.push(sheetName + " (sin columna de nombre)"); return; }
+          let sheetRows = 0;
 
           for (let r = headerIdx + 1; r < rows.length; r++) {
             const row = rows[r];
-            const codigoRaw = String(row[idx.codigo] ?? "").trim();
+            let codigoRaw = idx.codigo !== -1 ? String(row[idx.codigo] ?? "").trim() : "";
             const nombreRaw = String(row[idx.nombre] ?? "").trim();
-            if (!CODE_RE.test(codigoRaw) || !nombreRaw) continue;
+            if (!codigoRaw && !nombreRaw) continue;
+            if (!codigoRaw && nombreRaw) codigoRaw = "N:" + tokenize(nombreRaw).join("-");
+            if (!codigoRaw || !nombreRaw || /^total/.test(normalize(nombreRaw)) || /codigo|total/.test(normalize(codigoRaw))) {
+              skippedRows++;
+              if (skippedSamples.length < 3) skippedSamples.push(`${codigoRaw || "?"} / ${nombreRaw || "?"}`);
+              continue;
+            }
 
-            const mes = idx.mes !== -1 && row[idx.mes] ? String(row[idx.mes]).trim() : fallbackMonth;
-            if (!mes) continue;
+            const mes = idx.mes !== -1 && row[idx.mes] ? normMes(row[idx.mes]) : fallbackMonth;
+            if (!mes) {
+              skippedRows++;
+              if (skippedSamples.length < 3) skippedSamples.push(`${codigoRaw} / ${nombreRaw} (sin mes)`);
+              continue;
+            }
             monthsSeen.add(mes);
 
             const record = {
@@ -407,9 +487,17 @@ function App() {
               totalPuntos: idx.totalPuntos !== -1 ? parseNumber(row[idx.totalPuntos]) : null,
               factNeta: idx.factNeta !== -1 ? parseNumber(row[idx.factNeta]) : null,
               matriculas: idx.matriculas !== -1 ? parseNumber(row[idx.matriculas]) : null,
-              tramo: idx.tramo !== -1 ? parseTramo(row[idx.tramo]) : null,
+              tramo: (() => { let t = idx.tramo !== -1 ? parseTramo(row[idx.tramo]) : null; if (t == null) for (const ci of idx.tramoAll) { t = parseTramo(row[ci]); if (t != null) break; } return t; })(),
             };
 
+            if (newDb.advisors[codigoRaw] && overlap(tokensOf(nombreRaw), tokensOf(newDb.advisors[codigoRaw].nombre)) === 0) {
+              // mismo código para otra persona distinta: no la sobrescribas
+              let k = 2;
+              while (newDb.advisors[codigoRaw + "#" + k] && overlap(tokensOf(nombreRaw), tokensOf(newDb.advisors[codigoRaw + "#" + k].nombre)) === 0) k++;
+              codigoRaw = codigoRaw + "#" + k;
+            }
+            if (record.tramo == null) emptyTramo++;
+            sheetRows++;
             if (!newDb.advisors[codigoRaw]) {
               newDb.advisors[codigoRaw] = { codigo: codigoRaw, nombre: nombreRaw, equipo: record.equipo, categoria: record.categoria, records: {} };
             } else {
@@ -421,13 +509,14 @@ function App() {
             newDb.advisors[codigoRaw].records[mes] = record;
             addedRows++;
           }
+          perSheet.push(`${sheetName}: ${sheetRows}`);
         });
 
         if (addedRows === 0) {
           setStatus({ type: "error", text: "No se han encontrado filas válidas (columnas 'Código asesor' y 'Nombre')." });
         } else {
           persist(newDb);
-          setStatus({ type: "ok", text: `${addedRows} registros cargados (${Array.from(monthsSeen).join(", ")}).` });
+          setStatus({ type: skippedRows > 0 || ignoredSheets.length > 0 || emptyTramo > 0 ? "warn" : "ok", text: `${addedRows} registros cargados (${Array.from(monthsSeen).join(", ")}). Hojas leídas: ${perSheet.join(" · ")}.` + (ignoredSheets.length ? ` Hojas ignoradas: ${ignoredSheets.join("; ")}.` : "") + (emptyTramo ? ` ${emptyTramo} registros sin tramo informado.` : "") + (skippedRows > 0 ? ` ${skippedRows} filas omitidas, p. ej.: ${skippedSamples.join("; ")}.` : "") });
         }
       } catch (err) {
         setStatus({ type: "error", text: "No se pudo leer el archivo. ¿Es un .xlsx válido?" });
@@ -483,9 +572,9 @@ function App() {
             if (!asesorNombre) continue;
             const factNeta = parseNumber(row[idx.factNeta]);
             if (factNeta === null) continue;
-            const mesComisiones = idx.mesComisiones !== -1 && row[idx.mesComisiones] ? String(row[idx.mesComisiones]).trim() : fileMes || fallbackMonth;
+            const mesComisiones = idx.mesComisiones !== -1 && row[idx.mesComisiones] ? normMes(row[idx.mesComisiones]) : fileMes || fallbackMonth;
             if (!mesComisiones) continue;
-            const mesComercialBaja = idx.mesComercialBaja !== -1 && row[idx.mesComercialBaja] ? String(row[idx.mesComercialBaja]).trim() : mesComisiones;
+            const mesComercialBaja = idx.mesComercialBaja !== -1 && row[idx.mesComercialBaja] ? normMes(row[idx.mesComercialBaja]) : mesComisiones;
             const equipo = idx.equipo !== -1 ? String(row[idx.equipo] ?? "").trim() : "";
             const jefeNombre = idx.jefe !== -1 ? String(row[idx.jefe] ?? "").trim() : "";
             const directorNombre = idx.director !== -1 ? String(row[idx.director] ?? "").trim() : "";
@@ -566,7 +655,8 @@ function App() {
     const exact = Object.values(advisors).find((a) => normalize(a.nombre) === nt);
     const codigo = exact ? exact.codigo : matchPerson(advisors, text, baja.equipo);
     if (!codigo || !advisors[codigo]) {
-      setBajasStatus({ type: "error", text: `No se encontró "${text}" en el histórico de tramos. Elige un nombre de la lista.` });
+      const sug = suggestNames(advisors, text, 3);
+      setBajasStatus({ type: "error", text: `No se encontró "${text}" entre las ${Object.keys(advisors).length} personas cargadas de tramos.` + (sug.length ? ` ¿Quizá: ${sug.join(" · ")}?` : " Revisa que esté en el archivo de tramos y vuelve a subirlo.") });
       return;
     }
     const key = normalize(baja.asesorNombre);
@@ -575,6 +665,26 @@ function App() {
     persist({ ...db, bajas: newBajas, aliases });
     setAssignInputs({});
     setBajasStatus({ type: "ok", text: `"${baja.asesorNombre}" asignado a ${advisors[codigo].nombre}. Descuentos recalculados.` });
+  }
+
+  function assignPerson(item) {
+    const text = (assignInputs[item.key] || "").trim();
+    if (!text) {
+      setBajasStatus({ type: "error", text: "Escribe el nombre correcto antes de asignar." });
+      return;
+    }
+    const advisors = db.advisors || {};
+    const nt = normalize(text);
+    const exact = Object.values(advisors).find((a) => normalize(a.nombre) === nt);
+    const codigo = exact ? exact.codigo : matchPerson(advisors, text, null);
+    if (!codigo || !advisors[codigo]) {
+      const sug = suggestNames(advisors, text, 3);
+      setBajasStatus({ type: "error", text: `No se encontró "${text}" entre las ${Object.keys(advisors).length} personas cargadas de tramos.` + (sug.length ? ` ¿Quizá: ${sug.join(" · ")}?` : " Revisa que esté en el archivo de tramos y vuelve a subirlo.") });
+      return;
+    }
+    persist({ ...db, aliases: { ...(db.aliases || {}), [normalize(item.nombre)]: codigo } });
+    setAssignInputs({});
+    setBajasStatus({ type: "ok", text: `"${item.nombre}" asignado a ${advisors[codigo].nombre}. Descuentos recalculados.` });
   }
 
   function startResize(e, i) {
@@ -703,7 +813,7 @@ function App() {
     if (!codigo || !mes) return null;
     const a = db.advisors[codigo];
     if (!a) return null;
-    const rec = a.records[mes];
+    const rec = a.records[mes] || a.records[normMes(mes)];
     return rec ? rec.tramo : null;
   }
   function nombreFor(codigo, fallback) {
@@ -714,9 +824,19 @@ function App() {
   const enrichedAll = useMemo(() => {
     return (db.bajas || [])
       .map((b) => {
-        const tramoAsesor = tramoFor(b.asesorCodigo, b.mesOrigen);
-        const tramoJefe = tramoFor(b.jefeCodigo, b.mesOrigen);
-        const tramoDirector = tramoFor(b.directorCodigo, b.mesOrigen);
+        const resolveCode = (nombre, equipo, saved) => {
+          if (saved && db.advisors[saved]) return saved;
+          if (!nombre) return null;
+          const al = (db.aliases || {})[normalize(nombre)];
+          if (al && db.advisors[al]) return al;
+          return matchPerson(db.advisors, nombre, equipo);
+        };
+        const asesorCodigo = resolveCode(b.asesorNombre, b.equipo, b.asesorCodigo);
+        const jefeCodigo = resolveCode(b.jefeNombre, b.equipo, b.jefeCodigo);
+        const directorCodigo = resolveCode(b.directorNombre, null, b.directorCodigo);
+        const tramoAsesor = tramoFor(asesorCodigo, b.mesOrigen);
+        const tramoJefe = tramoFor(jefeCodigo, b.mesOrigen);
+        const tramoDirector = tramoFor(directorCodigo, b.mesOrigen);
         const overrides = db.aplicaOverrides[b.id] || {};
         const bloqueada = normalize(b.tipologia) === "ce";
         const aplicaAsesor = !bloqueada && overrides.asesor !== false;
@@ -724,15 +844,18 @@ function App() {
         const aplicaDirector = !bloqueada && overrides.director !== false;
         return {
           ...b,
-          asesorNombreFinal: nombreFor(b.asesorCodigo, b.asesorNombre),
-          jefeNombreFinal: b.jefeNombre ? nombreFor(b.jefeCodigo, b.jefeNombre) : null,
-          directorNombreFinal: b.directorNombre ? nombreFor(b.directorCodigo, b.directorNombre) : null,
+          asesorCodigo,
+          jefeCodigo,
+          directorCodigo,
+          asesorNombreFinal: nombreFor(asesorCodigo, b.asesorNombre),
+          jefeNombreFinal: b.jefeNombre ? nombreFor(jefeCodigo, b.jefeNombre) : null,
+          directorNombreFinal: b.directorNombre ? nombreFor(directorCodigo, b.directorNombre) : null,
           tramoAsesor,
           tramoJefe,
           tramoDirector,
           descAsesor: tramoAsesor != null ? (bloqueada ? 0 : -(b.factNeta * (tramoAsesor / 100))) : null,
-          descJefe: b.jefeCodigo && tramoJefe != null ? (bloqueada ? 0 : -(b.factNeta * (tramoJefe / 100))) : null,
-          descDirector: b.directorCodigo && tramoDirector != null ? (bloqueada ? 0 : -(b.factNeta * (tramoDirector / 100))) : null,
+          descJefe: jefeCodigo && tramoJefe != null ? (bloqueada ? 0 : -(b.factNeta * (tramoJefe / 100))) : null,
+          descDirector: directorCodigo && tramoDirector != null ? (bloqueada ? 0 : -(b.factNeta * (tramoDirector / 100))) : null,
           bloqueada,
           aplicaAsesor,
           aplicaJefe,
@@ -759,6 +882,20 @@ function App() {
     setTipologiaFilter("");
     setMotivoFilter("");
   }
+
+  const unmatchedPersons = useMemo(() => {
+    const map = {};
+    enrichedAll.forEach((b) => {
+      [["jefe", b.jefeNombre, b.jefeCodigo], ["director", b.directorNombre, b.directorCodigo]].forEach(([role, nombre, codigo]) => {
+        if (!nombre || codigo) return;
+        const key = `${role}|${normalize(nombre)}`;
+        if (!map[key]) map[key] = { key, role, nombre, count: 0 };
+        map[key].count += 1;
+      });
+    });
+    return Object.values(map).sort((a, b) => a.role.localeCompare(b.role) || a.nombre.localeCompare(b.nombre));
+  }, [enrichedAll]);
+
 
   const bajasByAdvisor = useMemo(() => {
     const groups = {};
@@ -845,6 +982,11 @@ function App() {
     <div style={styles.app}>
       <style>{css}</style>
       <div style={styles.bgGrid} />
+      <datalist id="advisors-list">
+        {Object.values(db.advisors || {}).map((a) => (
+          <option key={a.codigo} value={a.nombre} />
+        ))}
+      </datalist>
       <div style={styles.shell}>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
           <button onClick={cerrarCalculo} style={{ ...styles.backBtn, cursor: "pointer", fontFamily: "'Inter', sans-serif", borderColor: "#B01E58", color: "#B01E58", background: "rgba(176,30,88,0.08)" }}>
@@ -919,7 +1061,7 @@ function App() {
                 {busy ? "Procesando…" : "Subir bajas"}
               </label>
             </div>
-            {status && <div style={{ ...styles.statusMsg, color: status.type === "error" ? "#C0392B" : "#2E7D32" }}>{status.text}</div>}
+            {status && <div style={{ ...styles.statusMsg, color: status.type === "error" ? "#C0392B" : status.type === "warn" ? "#9A6A00" : "#2E7D32" }}>{status.text}</div>}
             {bajasStatus && (
               <div style={{ ...styles.statusMsg, color: bajasStatus.type === "error" ? "#C0392B" : bajasStatus.type === "warn" ? "#9A6A00" : "#2E7D32" }}>
                 {bajasStatus.text}
@@ -953,6 +1095,59 @@ function App() {
               </div>
             </div>
           </div>
+        {unmatchedPersons.length > 0 && (
+          <div style={styles.warnPanel}>
+            <div style={{ padding: "14px 20px 4px" }}>
+              <span style={styles.dot("#9A6A00")} />{" "}
+              <span style={styles.panelHeadText}>{unmatchedPersons.length} JEFES / DIRECTORES SIN IDENTIFICAR EN TRAMOS</span>
+              <p style={{ ...styles.smallHint, marginTop: 6 }}>No se encuentran en el archivo de tramos, por eso no tienen tramo ni descuento. Elige el nombre correcto y pulsa Asignar.</p>
+            </div>
+            <div style={styles.tableWrap}>
+              <table style={styles.table}>
+                <thead>
+                  <tr>
+                    <th style={styles.th}>ROL</th>
+                    <th style={styles.th}>NOMBRE EN EL ARCHIVO DE BAJAS</th>
+                    <th style={styles.th}>BAJAS</th>
+                    <th style={{ ...styles.th, width: "34%" }}>NOMBRE CORRECTO</th>
+                    <th style={styles.th}></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unmatchedPersons.map((u) => (
+                    <tr key={u.key}>
+                      <td style={styles.td}>{u.role === "jefe" ? "Jefe de equipo" : "Director de ventas"}</td>
+                      <td style={styles.td}>{u.nombre}</td>
+                      <td style={styles.td}>{u.count}</td>
+                      <td style={styles.td}>
+                        <input
+                          list="advisors-list"
+                          value={assignInputs[u.key] || ""}
+                          onChange={(e) => setAssignInputs((prev) => ({ ...prev, [u.key]: e.target.value }))}
+                          onKeyDown={(e) => { if (e.key === "Enter") assignPerson(u); }}
+                          placeholder="Apellidos, Nombre"
+                          style={styles.assignInput}
+                        />
+                        <div style={{ marginTop: 4, whiteSpace: "normal" }}>
+                          {suggestNames(db.advisors || {}, u.nombre).map((s) => (
+                            <button key={s} onClick={() => setAssignInputs((prev) => ({ ...prev, [u.key]: s }))} style={styles.sugBtn}>{s}</button>
+                          ))}
+                          {suggestNames(db.advisors || {}, u.nombre).length === 0 && (
+                            <span style={{ fontSize: 11, color: "#9A6A00" }}>Sin coincidencias: no parece estar en el archivo de tramos cargado.</span>
+                          )}
+                        </div>
+                      </td>
+                      <td style={styles.td}>
+                        <button style={styles.assignBtn} onClick={() => assignPerson(u)}>Asignar</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         </div>
 
         {unmatched.length > 0 && (
@@ -964,11 +1159,6 @@ function App() {
             </button>
             {showUnmatched && (
               <div style={styles.tableWrap}>
-                <datalist id="advisors-list">
-                  {Object.values(db.advisors || {}).map((a) => (
-                    <option key={a.codigo} value={a.nombre} />
-                  ))}
-                </datalist>
                 <p style={{ ...styles.smallHint, marginTop: 0, marginBottom: 8 }}>
                   Escribe el nombre correcto, elígelo de la lista y pulsa Asignar. Se recalculan los descuentos y se recordará para próximas cargas.
                 </p>
@@ -1001,6 +1191,14 @@ function App() {
                             placeholder="Apellidos, Nombre"
                             style={styles.assignInput}
                           />
+                          <div style={{ marginTop: 4, whiteSpace: "normal" }}>
+                            {suggestNames(db.advisors || {}, u.asesorNombre).map((s) => (
+                              <button key={s} onClick={() => setAssignInputs((prev) => ({ ...prev, [u.id]: s }))} style={styles.sugBtn}>{s}</button>
+                            ))}
+                            {suggestNames(db.advisors || {}, u.asesorNombre).length === 0 && (
+                              <span style={{ fontSize: 11, color: "#9A6A00" }}>Sin coincidencias: esta persona no parece estar en el archivo de tramos cargado.</span>
+                            )}
+                          </div>
                         </td>
                         <td style={styles.td}>
                           <button style={styles.assignBtn} onClick={() => assignAsesor(u)}>Asignar</button>
@@ -1341,6 +1539,7 @@ const styles = {
   miniLabel: { fontSize: 10, color: "var(--muted)", letterSpacing: 0.5, fontWeight: 600 },
   miniValue: { fontSize: 15, fontWeight: 700, fontFamily: "'IBM Plex Mono', monospace" },
   backBtn: { display: "inline-flex", alignItems: "center", gap: 8, border: "1.5px solid var(--accent)", background: "rgba(var(--accent-rgb),0.08)", color: "var(--accent)", borderRadius: 10, padding: "8px 18px", fontSize: 13, fontWeight: 600, textDecoration: "none" },
+  sugBtn: { background: "rgba(var(--accent-rgb),0.1)", border: "1px solid rgba(var(--accent-rgb),0.35)", color: "var(--accent)", borderRadius: 999, padding: "2px 9px", fontSize: 11, cursor: "pointer", marginRight: 6, marginBottom: 3 },
   linkBtn: { background: "transparent", border: "none", color: "var(--accent)", textDecoration: "underline", cursor: "pointer", fontSize: 12, padding: 0 },
   resetBtn: { alignSelf: "flex-start", background: "transparent", border: "1px solid rgba(192,57,43,0.45)", color: "#C0392B", borderRadius: 8, padding: "8px 14px", fontSize: 12, cursor: "pointer" },
 };
