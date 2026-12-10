@@ -584,12 +584,12 @@ function interpretarHM(lineas, archivo){
 }
 
 /* ======================= CÁLCULO ======================= */
-/* Total = master − descuentos − dto. contado. Inscripción = % sobre el total. Resto = total − inscripción. */
+/* Total = master − descuentos − dto. contado. Inscripción fija. Resto = total − inscripción − pago adicional. */
 function calcular(){
   var desc=num(S.desc), dto=S.dtoAplica==='aplicar'?num(S.dtoImp):0;
-  var total=r2(H.master-desc-dto), insc=r2(num(S.inscImp)), resto=r2(total-insc);
+  var total=r2(H.master-desc-dto), insc=r2(num(S.inscImp)), pago=r2(num(S.pagoAd)), resto=r2(total-insc-pago);
   var n=S.forma==='aplazado' ? Math.max(1,Math.round(num(S.cuotas))||1) : 1;
-  return {desc:desc, dto:dto, total:total, insc:insc, resto:resto, cuotas:n, cuota:r2(resto/n)};
+  return {desc:desc, dto:dto, total:total, insc:insc, pago:pago, resto:resto, cuotas:n, cuota:r2(resto/n)};
 }
 function baseContado(){ return r2(H.master-num(S.desc)); }
 
@@ -602,7 +602,7 @@ function estadoInicial(){
     dtoAplica:H.contado>0?'aplicar':'quitar',
     dtoImp:(H.contado>0?H.contado:0).toFixed(2),
     dtoPct:String(H.contadoPct||DTO_CONTADO_DEFECTO),
-    inscImp:H.insc.toFixed(2), forma:H.forma, fecha:H.fecha, cuotas:String(H.cuotas)
+    inscImp:H.insc.toFixed(2), pagoAd:'', pagoFecha:'', forma:H.forma, fecha:H.fecha, cuotas:String(H.cuotas)
   };
 }
 
@@ -615,6 +615,7 @@ function filas(){
   add('dto','Dto. pago de contado',H.contado>0?eur(H.contado):'Sin dto.',dtoA,{money:true,d:M.dto-H.contado});
   add('total','Importe total final a pagar',eur(H.total),eur(M.total),{money:true,d:M.total-H.total,key:true});
   add('insc','Inscripción',eur(H.insc),eur(M.insc),{money:true,d:M.insc-H.insc});
+  add('pago','Pago adicional','—',pagoTxt(M),{money:true,d:M.pago});
   add('forma','Forma de pago',formaTxt(H.forma),formaTxt(S.forma),{key:true});
   add('fecha','Fecha primera cuota',dmy(H.fecha),dmy(S.fecha));
   add('cuotas','Número de cuotas',String(H.cuotas),String(M.cuotas),{key:true});
@@ -624,6 +625,8 @@ function filas(){
 }
 
 function aviso(){
+  var M=calcular();
+  if(M.resto<-0.005) return {txt:'El pago adicional supera lo pendiente tras la inscripción ('+eur(r2(M.total-M.insc))+'): revisa el importe.', err:true};
   var ap=S.forma==='aplazado', dto=S.dtoAplica==='aplicar';
   if(ap) return dto ? {txt:'Aplazado: se propone quitar el dto. pago de contado.', btn:'Quitar dto. contado', act:'quitar'} : {txt:''};
   var base = S.forma==='contado_2' ? 'Contado 2 veces: 1 cuota.' : '';
@@ -634,6 +637,7 @@ function aviso(){
 /* Filas del resumen Antes / Ahora (cuotas e importe de cuota en una sola línea) */
 function dtoTxtAntes(){ return H.contado>0 ? (H.contadoPct?pctTxt(H.contadoPct)+' · ':'')+eur(H.contado) : 'Sin dto.'; }
 function dtoTxtAhora(M){ return M.dto>0 ? pctTxt(num(S.dtoPct))+' · '+eur(M.dto) : (H.contado>0?'Retirado':'Sin dto.'); }
+function pagoTxt(M){ return M.pago>0 ? eur(M.pago)+(S.pagoFecha?' · '+dmy(S.pagoFecha):'') : '—'; }
 function hayCambios(){ return filasResumen(false).some(function(r){return r.changed;}); }
 function filasResumen(todas){
   var by={}; R.rows.forEach(function(r){by[r.k]=r;});
@@ -644,6 +648,7 @@ function filasResumen(todas){
   add('dto','Dto. pago de contado',dtoTxtAntes(),dtoTxtAhora(M),by.dto.changed);
   add('total','Total final a pagar',eur(H.total),eur(M.total),by.total.changed,{tot:true});
   add('insc','Inscripción',eur(H.insc),eur(M.insc),by.insc.changed);
+  if(M.pago>0||by.pago.changed) add('pago','Pago adicional','—',pagoTxt(M),by.pago.changed);
   add('forma','Forma de pago',formaTxt(H.forma),formaTxt(S.forma),by.forma.changed);
   add('resto','Resto a abonar en cuotas',eur(H.resto),eur(M.resto),by.resto.changed,{siempre:true});
   add('cuotas','Cuotas',H.cuotas+' × '+eur(H.cuota),M.cuotas+' × '+eur(M.cuota),by.cuotas.changed||by.cuota.changed);
@@ -656,7 +661,8 @@ function titular(M){
   var antes='<b>'+esc(formaTxt(H.forma))+' · '+H.cuotas+' cuota'+(H.cuotas===1?'':'s')+' de '+eur(H.cuota)+'</b>';
   var ahora='<b>'+esc(formaTxt(S.forma))+' · '+M.cuotas+' cuota'+(M.cuotas===1?'':'s')+' de '+eur(M.cuota)+'</b>';
   var fecha=S.fecha?(M.cuotas===1?' el ':' desde el ')+'<b>'+dmy(S.fecha)+'</b>':'';
-  return 'Pasa de '+antes+'<span class="arrow">→</span>'+ahora+fecha+'.';
+  var pago=M.pago>0?' con un pago adicional de <b>'+eur(M.pago)+'</b>'+(S.pagoFecha?' el <b>'+dmy(S.pagoFecha)+'</b>':''):'';
+  return 'Pasa de '+antes+'<span class="arrow">→</span>'+ahora+fecha+pago+'.';
 }
 /* ¿Cambia la facturación (importe total final a pagar)? */
 function facturacion(M){
@@ -670,16 +676,17 @@ function titularTexto(M){ return titular(M).replace(/<span class="arrow">→<\/s
 
 /* ======================= RENDER ======================= */
 function lock(){ return '<svg width="14" height="14" aria-hidden="true"><use href="#i-lock"/></svg>'; }
-var ETIQ=['Importe master','Descuentos','Dto. pago de contado','Importe total final a pagar','Inscripción','Forma de pago','Fecha primera cuota','Número de cuotas','Resto a abonar en cuotas','Importe cuota (mensual)'];
+var ETIQ=['Importe master','Descuentos','Dto. pago de contado','Importe total final a pagar','Inscripción','Pago adicional','Forma de pago','Fecha primera cuota','Número de cuotas','Resto a abonar en cuotas','Importe cuota (mensual)'];
 
 function renderPartida(){
   var el=$('partida'), h='<h2 class="ttl">HM original <span class="tag">'+lock()+'Solo lectura</span></h2>';
-  if(!H){ el.innerHTML=h+ETIQ.map(function(l,i){ return '<div class="prow'+(i===3?' total':i===9?' strong':'')+'"><span>'+l+'</span><b>—</b></div>'; }).join(''); return; }
+  if(!H){ el.innerHTML=h+ETIQ.map(function(l,i){ return '<div class="prow'+(i===3?' total':i===10?' strong':'')+'"><span>'+l+'</span><b>—</b></div>'; }).join(''); return; }
   h+='<div class="prow"><span>Importe master</span><b>'+eur(H.master)+'</b></div>';
   h+='<div class="prow"><span>Descuentos<small>Ayudas y otros dtos.</small></span><b>− '+eur(H.descuentos)+'</b></div>';
   h+='<div class="prow"><span>Dto. pago de contado</span><b>'+(H.contado>0?(H.contadoPct?pctTxt(H.contadoPct)+' · ':'')+'− '+eur(H.contado):'Sin dto.')+'</b></div>';
   h+='<div class="prow total"><span>Importe total final a pagar</span><b>'+eur(H.total)+'</b></div>';
   h+='<div class="prow"><span>Inscripción ('+pctTxt(H.inscPct)+')</span><b>'+eur(H.insc)+'</b></div>';
+  h+='<div class="prow"><span>Pago adicional</span><b>—</b></div>';
   h+='<div class="prow"><span>Forma de pago</span><b>'+esc(H.formaRaw||formaTxt(H.forma))+'</b></div>';
   h+='<div class="prow"><span>Fecha primera cuota</span><b>'+dmy(H.fecha)+'</b></div>';
   h+='<div class="prow"><span>Número de cuotas</span><b>'+H.cuotas+'</b></div>';
@@ -693,7 +700,7 @@ function renderModEstructura(){
   if(!H){
     el.innerHTML='<h2 class="ttl">Modificación</h2>'+
       '<div class="empty-hint">Cuando cargues la HM se habilitan aquí los campos para modificar: descuentos, dto. pago de contado, inscripción, forma de pago, fecha de primera cuota y número de cuotas.</div>'+
-      '<fieldset disabled>'+ETIQ.map(function(l,i){ return '<div class="line'+(i===3?' total':i===9?' hl':'')+'"><span>'+l+'</span><span class="v">—</span></div>'; }).join('')+'</fieldset>';
+      '<fieldset disabled>'+ETIQ.map(function(l,i){ return '<div class="line'+(i===3?' total':i===10?' hl':'')+'"><span>'+l+'</span><span class="v">—</span></div>'; }).join('')+'</fieldset>';
     return;
   }
   var h='<h2 class="ttl">Modificación <span class="tag">Los cambios se marcan en ámbar</span></h2><fieldset>';
@@ -703,6 +710,7 @@ function renderModEstructura(){
      '<span id="dtoBox" class="ctl"><input id="f-dtop" type="number" step="0.01" min="0" max="100" aria-label="Porcentaje del dto. pago de contado"><span class="hint">%</span><input class="eur" id="f-dtoi" type="number" step="0.01" min="0" aria-label="Importe del dto. pago de contado"><span class="hint">€</span></span></span></div>';
   h+='<div class="line total" data-k="total"><span>Importe total final a pagar</span><span class="v" id="m-total"></span></div>';
   h+='<div class="line" data-k="insc"><label for="f-insc">Inscripción</label><span class="ctl"><span class="hint" id="m-insc"></span><input class="eur" id="f-insc" type="number" step="0.01" min="0"><span class="hint">€</span></span></div>';
+  h+='<div class="line" data-k="pago"><label for="f-pago">Pago adicional <span class="hint">· tras la inscripción</span></label><span class="ctl"><input id="f-pagof" type="date" aria-label="Fecha del pago adicional" title="Fecha del pago (opcional)"><input class="eur" id="f-pago" type="number" step="0.01" min="0" placeholder="0,00"><span class="hint">€</span></span></div>';
   h+='<div class="line" data-k="forma"><label for="f-forma">Forma de pago</label><select id="f-forma">'+FORMAS.map(function(f){return '<option value="'+f.id+'">'+f.txt+'</option>';}).join('')+'</select></div>';
   h+='<div class="line" data-k="fecha"><label for="f-fecha">Fecha primera cuota</label><input id="f-fecha" type="date"></div>';
   h+='<div class="line" data-k="cuotas"><label for="f-cuotas">Número de cuotas</label><span class="ctl"><input id="f-cuotas" type="number" min="1" step="1"><span class="lock hidden" id="cuotaFija">'+lock()+'1 cuota fija</span></span></div>';
@@ -714,7 +722,7 @@ function renderModEstructura(){
 }
 function volcar(){
   $('f-desc').value=S.desc; $('f-dtoa').value=S.dtoAplica; $('f-dtop').value=S.dtoPct; $('f-dtoi').value=S.dtoImp;
-  $('f-insc').value=S.inscImp; $('f-forma').value=S.forma; $('f-fecha').value=S.fecha; $('f-cuotas').value=S.cuotas;
+  $('f-insc').value=S.inscImp; $('f-pago').value=S.pagoAd; $('f-pagof').value=S.pagoFecha; $('f-forma').value=S.forma; $('f-fecha').value=S.fecha; $('f-cuotas').value=S.cuotas;
 }
 
 function render(){
@@ -898,7 +906,7 @@ function ejemplo(){
 /* ======================= PDF (jsPDF) ======================= */
 async function crearPDF(){
   if(!H){ toast('Carga una HM primero.',true); return null; }
-  if(aviso().err){ toast('Revisa la fecha de primera cuota antes de continuar.',true); return null; }
+  if(aviso().err){ toast('Revisa el pago adicional antes de continuar.',true); return null; }
   try{ await loadScript(LIBS.jspdf); }catch(e){ toast('No se pudo cargar el generador de PDF. Comprueba la conexión.',true); return null; }
   var doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'}), W=210, X=15, Y;
   /* Letra Poppins incrustada; si fallara, Helvetica */
@@ -1086,7 +1094,7 @@ function cuerpoMailto(conFrase){
 }
 function enviar(){
   if(!H){ toast('Carga una HM antes de enviar.',true); return; }
-  if(aviso().err){ toast('Revisa la fecha de primera cuota antes de enviar.',true); return; }
+  if(aviso().err){ toast('Revisa el pago adicional antes de enviar.',true); return; }
   /* En el hub / GitHub: correo de Outlook con formato y el PDF ya adjunto (.eml).
      En el enlace compartido de Claude ese formato no se puede descargar: se abre el correo en texto. */
   if(!enClaude()){ correoOutlook(); return; }
@@ -1137,6 +1145,8 @@ $('mod').addEventListener('input',function(e){
   else if(t.id==='f-dtop'){ S.dtoPct=t.value; dtoDesdePct(); }
   else if(t.id==='f-dtoi'){ S.dtoImp=t.value; var b=baseContado(); if(b>0){ S.dtoPct=String(r2(num(t.value)/b*100)); $('f-dtop').value=S.dtoPct; } }
   else if(t.id==='f-insc') S.inscImp=t.value;
+  else if(t.id==='f-pago') S.pagoAd=t.value;
+  else if(t.id==='f-pagof') S.pagoFecha=t.value;
   else if(t.id==='f-fecha') S.fecha=t.value;
   else if(t.id==='f-cuotas') S.cuotas=t.value;
   else return;
