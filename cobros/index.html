@@ -716,6 +716,8 @@ function renderEtiquetaMora(){
     fila.querySelector('.lbl').textContent=pasada?'Mora actual':'Mora actual /';
     fila.querySelector('.lbl-sub').style.display=pasada?'none':'';
   });
+  /* Con los impagos previos a la vista, sobra "Mora a mes vencido" */
+  document.querySelectorAll('.stat-mora-sub').forEach(el=>{ el.style.display=pasada?'':'none'; });
 }
 
 function renderCards(){
