@@ -990,13 +990,15 @@ function impRejilla(canvas){
     if(lineaH(y)){ if(y-desde>10) filas.push([desde,y]); desde=y+1; }
   }
   if(H-desde>10) filas.push([desde,H]);
+  const conTexto=([a,b])=>{let n=0; for(let k=a;k<b;k++) for(let x=0;x<W;x++) if(gris(x,k)<110) n++; return n>20;};
   const cortes=[];
   for(let x=1;x<W-1;x++){
     let n=0; for(let k=inicio;k<H;k++){const g=gris(x,k); if(g>150&&g<236) n++;}
     if(n/(H-inicio)>0.6 && (!cortes.length || x-cortes[cortes.length-1]>3)) cortes.push(x);
   }
   const bordes=[0,...cortes,W];
-  return {filas, cols:bordes.slice(0,-1).map((x,i)=>[x,bordes[i+1]])};
+  const cols=bordes.slice(0,-1).map((x,i)=>[x,bordes[i+1]]).filter(([a,b])=>b-a>W*0.02);
+  return {filas:filas.filter(conTexto), cols};
 }
 
 async function impLeerCelda(worker,canvas,col,fila){
@@ -1036,6 +1038,7 @@ function impMarca(t){
 /* Lee una tabla: una fila por convocatoria + la fila de Total para comprobar */
 async function impLeerTabla(worker,img){
   const bmp=await createImageBitmap(img.blob);
+  if(bmp.width/bmp.height<4) return [];   // no es una tabla de cartera: es otro cuadro con punto rojo
   const canvas=document.createElement('canvas');
   canvas.width=bmp.width; canvas.height=bmp.height;
   const g=canvas.getContext('2d',{willReadFrequently:true});
@@ -1110,6 +1113,7 @@ async function impProcesar(file, anterior){
       impEstado('Leyendo tabla '+(i+1)+' de '+imagenes.length+'…');
       datos.push(...await impLeerTabla(worker,imagenes[i]));
     }
+    if(!datos.length) throw new Error('No he encontrado tablas de cartera en las diapositivas con punto rojo.');
     impFilas=impAgrupar(datos);
     await datosCargados;
     impPintar(file.name);
@@ -1129,7 +1133,11 @@ function impActual(f){ return cobrosData[f.anyo]?.[f.marca]?.[f.periodo]||{}; }
 function impPintar(nombre){
   document.getElementById('impTitle').textContent=impAnterior?'Datos del PPT anterior (solo para comparar)':'Datos leídos del PPT';
   const avisos=impFilas.filter(f=>!f.ok).length;
-  const faltan=MARCAS.filter(m=>!impFilas.some(f=>f.marca===m)).map(m=>MARCA_LABELS[m]);
+  const convs=[...new Set(impFilas.map(f=>f.anyo+'|'+f.periodo))];
+  const faltan=[];
+  MARCAS.forEach(m=>convs.forEach(c=>{
+    if(!impFilas.some(f=>f.marca===m && f.anyo+'|'+f.periodo===c)) faltan.push(MARCA_LABELS[m]+' '+c.split('|').reverse().join(' '));
+  }));
   document.getElementById('impSub').textContent=nombre+' · '+impFilas.length+' datos. '+(impAnterior
       ? (impFilas.every(f=>{const a=impActual(f); return redondear(parseFloat(a.importe))===redondear(f.importe);})
           ? '⚠️ Son iguales a los que ya hay en las tarjetas: comprueba que es el PPT anterior. '
