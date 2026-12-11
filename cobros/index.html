@@ -709,12 +709,22 @@ function formatPct(val){
   return (n*100).toFixed(1)+'%';
 }
 
+/* "Impagos previos a conv." solo se muestra hasta que acaba el mes de la convocatoria (30 de abril / 31 de octubre) */
+function renderEtiquetaMora(){
+  const pasada=new Date() >= new Date(Number(yearActivo), convActiva==='abril'?4:10, 1);
+  document.querySelectorAll('.mora-row.actual').forEach(fila=>{
+    fila.querySelector('.lbl').textContent=pasada?'Mora actual':'Mora actual /';
+    fila.querySelector('.lbl-sub').style.display=pasada?'none':'';
+  });
+}
+
 function renderCards(){
   MARCAS.forEach(m=>{
     const d=cobrosData[yearActivo]?.[m]?.[convActiva]||{};
     setVal(`${m}-mora`, formatPct(d.pct));
     setVal(`${m}-fact`, formatImporte(d.importe));
   });
+  renderEtiquetaMora();
   renderVariacion();
 }
 
