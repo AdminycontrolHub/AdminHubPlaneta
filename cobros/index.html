@@ -935,7 +935,7 @@ function comparativaLibro(bloques){
     const primera=c.number+1;
     b.filas.forEach(f=>{
       const r=ws.addRow([f.convocatoria, f.importe, f.pct, f.antImporte, f.antPct]), n=r.number;
-      (filasPorConv[f.convocatoria]=filasPorConv[f.convocatoria]||[]).push({...f, n});
+      (filasPorConv[f.convocatoria]=filasPorConv[f.convocatoria]||[]).push({...f, n, marca:b.titulo});
       if(mixto) ws.getColumn(1).width=46;
       if(mixto) r.getCell(1).value=f.convocatoria+' ('+[f.importe!==null&&f.cierre, f.antImporte!==null&&f.antCierre].map(x=>x?x.toLowerCase():'—').join(' / ')+')';
       [EUR,PCT,EUR,PCT].forEach((fmt,i)=>{ r.getCell(i+2).numFmt=fmt; });
@@ -970,12 +970,12 @@ function comparativaLibro(bloques){
     }
     for(let i=1;i<=7;i++) r.getCell(i).fill=fondo('FFEEF2F6');
   });
-  comparativaResumen(ws, filasPorConv, {EUR, DIF_EUR, linea, fondo, color});
+  comparativaResumen(ws, filasPorConv, {EUR, PCT, DIF_EUR, DIF_PTS, linea, fondo, color});
   return wb;
 }
 
-/* Bloque final: suma de las cuatro marcas por convocatoria. Sin %, porque no se pueden sumar ni promediar */
-function comparativaResumen(ws, filasPorConv, {EUR, DIF_EUR, linea, fondo, color}){
+/* Bloque final: suma de las cuatro marcas por convocatoria y, en sangría, cada marca. Las sumas van sin %, porque no se pueden sumar ni promediar */
+function comparativaResumen(ws, filasPorConv, {EUR, PCT, DIF_EUR, DIF_PTS, linea, fondo, color}){
   const clave=t=>{ const [mes,anyo]=t.split(' '); return anyo+(mes==='Octubre'?'2':'1'); };
   const convs=Object.keys(filasPorConv).sort((a,b)=>clave(b).localeCompare(clave(a)));
   const todas=convs.flatMap(c=>filasPorConv[c]);
@@ -988,7 +988,7 @@ function comparativaResumen(ws, filasPorConv, {EUR, DIF_EUR, linea, fondo, color
   ws.addRow(['Resumen por convocatoria · todas las marcas']).font={bold:true, size:12};
   const g=ws.addRow(['',titulo('cierre','importe','Cierre actual'),'',titulo('antCierre','antImporte','Cierre anterior'),'','Desviación','']);
   [[2,3],[4,5],[6,7]].forEach(([a,z])=>ws.mergeCells(g.number,a,g.number,z));
-  const c=ws.addRow(['Convocatoria','Importe impagado','','Importe impagado','','Importe','']);
+  const c=ws.addRow(['Convocatoria','Importe impagado','%','Importe impagado','%','Importe','Puntos %']);
   [g,c].forEach(fila=>{
     for(let i=1;i<=7;i++){
       const x=fila.getCell(i);
@@ -1014,16 +1014,37 @@ function comparativaResumen(ws, filasPorConv, {EUR, DIF_EUR, linea, fondo, color
       poner(r,6,'B'+n+'-D'+n,act-ant,DIF_EUR);
       r.getCell(6).font={color:color(act-ant)};
     } else vacio(r,6);
-    for(let i=1;i<=7;i++) r.getCell(i).border={bottom:linea};
+    for(let i=1;i<=7;i++){ r.getCell(i).border={bottom:linea}; r.getCell(i).fill=fondo('FFE3E9F0'); }
+    r.font={bold:true};
+    if(act!==null && ant!==null) r.getCell(6).font={bold:true, color:color(act-ant)};
+
+    /* Desglose por marca, enlazado con su fila del bloque de arriba */
+    filas.forEach(f=>{
+      const d=ws.addRow([f.marca]), m=d.number;
+      d.getCell(1).alignment={horizontal:'left', indent:2};
+      [[2,'B','importe',EUR],[3,'C','pct',PCT],[4,'D','antImporte',EUR],[5,'E','antPct',PCT]].forEach(([col,letra,k,fmt])=>{
+        if(f[k]===null) vacio(d,col); else poner(d,col,letra+f.n,f[k],fmt);
+      });
+      if(f.importe!==null && f.antImporte!==null){
+        const dif=f.importe-f.antImporte;
+        poner(d,6,'B'+m+'-D'+m,dif,DIF_EUR); d.getCell(6).font={color:color(dif)};
+      } else vacio(d,6);
+      if(f.pct!==null && f.antPct!==null){
+        const dif=Math.round((f.pct-f.antPct)*1000)/10;
+        poner(d,7,'ROUND((C'+m+'-E'+m+')*100,1)',dif,DIF_PTS); d.getCell(7).font={color:color(dif)};
+      } else vacio(d,7);
+      for(let i=1;i<=7;i++) d.getCell(i).border={bottom:linea};
+    });
     return {n, act, ant};
   });
 
-  const r=ws.addRow(['Total']), n=r.number, primera=totales[0].n, ultima=totales[totales.length-1].n;
+  /* Total general: suma solo las filas de convocatoria, no el desglose */
+  const r=ws.addRow(['Total']), n=r.number;
   r.font={bold:true};
   const total=k=>totales.every(t=>t[k]!==null) ? totales.reduce((a,t)=>a+t[k],0) : null;
   const act=total('act'), ant=total('ant');
-  if(act!==null) poner(r,2,'SUM(B'+primera+':B'+ultima+')',act,EUR);
-  if(ant!==null) poner(r,4,'SUM(D'+primera+':D'+ultima+')',ant,EUR);
+  if(act!==null) poner(r,2,totales.map(t=>'B'+t.n).join('+'),act,EUR);
+  if(ant!==null) poner(r,4,totales.map(t=>'D'+t.n).join('+'),ant,EUR);
   if(act!==null && ant!==null){
     poner(r,6,'B'+n+'-D'+n,act-ant,DIF_EUR);
     r.getCell(6).font={bold:true, color:color(act-ant)};
