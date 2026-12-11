@@ -200,6 +200,24 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .cfp-ch .sb-modal{border-color:rgba(0,255,178,0.45);box-shadow:0 0 60px rgba(0,255,178,0.10);}
 .cfp-ch .sb-opt{border-color:rgba(0,255,178,0.35);color:#00FFB2;}
 .cfp-ch .sb-opt:hover{border-color:#00FFB2;box-shadow:0 0 22px rgba(0,255,178,0.25);}
+/* ===== IMPORTAR PPT DE MOROSIDAD ===== */
+.imp-drop{width:100%;height:130px;margin-top:6px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:10px;text-align:center;border:1.5px dashed rgba(0,212,240,0.55);border-radius:14px;background:#05223a;color:#7fb4c9;cursor:pointer;font-family:inherit;transition:border-color .2s,box-shadow .2s;}
+.imp-drop:hover,.imp-drop.over{border-color:#00E6FF;box-shadow:0 0 22px rgba(0,230,255,0.25);}
+.imp-drop strong{color:#fff;font-size:13.5px;}
+.imp-drop span{font-size:11.5px;}
+.imp-overlay{position:fixed;inset:0;z-index:100000;display:none;align-items:center;justify-content:center;background:rgba(2,12,22,0.8);padding:16px;}
+.imp-overlay.show{display:flex;}
+.imp-modal{width:min(900px,100%);max-height:92vh;overflow:auto;background:#F5F0E8;color:#2a2418;border-radius:16px;padding:20px 22px;}
+.imp-modal h3{margin:0 0 4px;font-size:17px;}
+.imp-modal p{margin:0 0 12px;font-size:12.5px;color:#6b604e;}
+.imp-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+.imp-table th{text-align:left;padding:6px;border-bottom:1px solid #d8cfbf;font-size:11px;text-transform:uppercase;color:#6b604e;}
+.imp-table td{padding:5px 6px;border-bottom:1px solid #e6dfd1;vertical-align:top;}
+.imp-table input{width:110px;box-sizing:border-box;padding:5px 7px;border:1px solid #cfc5b2;border-radius:7px;background:#fff;font-size:12.5px;}
+.imp-table input.imp-pct{width:74px;}
+.imp-note{display:block;font-size:10.5px;color:#8a7d6a;margin-top:2px;}
+.imp-warn td{background:#fdeecb;}
+.imp-actions{display:flex;justify-content:flex-end;gap:10px;position:sticky;bottom:-20px;margin:0 -22px -20px;padding:12px 22px 16px;background:#F5F0E8;}
 </style>
 </head>
 <body>
@@ -286,6 +304,12 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
     <span id="cierre-mes" class="cierre-editable" contenteditable="true" spellcheck="false" title="Haz clic para editar. Se guarda automáticamente.">ABRIL 2026</span>
     <span id="cierre-saved" class="cierre-saved">✓ Guardado</span>
   </span>
+  <button type="button" class="imp-drop" id="impDrop">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#00D4F0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <strong>Arrastra aquí el PPT de morosidad</strong>
+    <span id="impEstado">o haz clic para elegirlo (.pptx)</span>
+  </button>
+  <input type="file" id="impFile" accept=".pptx" hidden>
 </div>
 
 <div class="stats-grid">
@@ -295,7 +319,7 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
     <div class="mora-rows">
       <div class="mora-row actual">
         <div class="mora-row-top"><div><span class="lbl">Mora actual /</span><span class="lbl-sub">Impagos previos a conv.</span></div><span class="mora-row-pct" id="inesdi-mora">—</span></div>
-        <div class="mora-row-fact"><span class="mora-row-fact-lbl">Fact.</span><span class="mora-row-fact-val" id="inesdi-fact">—</span></div>
+        <div class="mora-row-fact"><span class="mora-row-fact-lbl">Impagado</span><span class="mora-row-fact-val" id="inesdi-fact">—</span></div>
       </div>
     </div>
   </div>
@@ -305,7 +329,7 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
     <div class="mora-rows">
       <div class="mora-row actual">
         <div class="mora-row-top"><div><span class="lbl">Mora actual /</span><span class="lbl-sub">Impagos previos a conv.</span></div><span class="mora-row-pct" id="obs-mora">—</span></div>
-        <div class="mora-row-fact"><span class="mora-row-fact-lbl">Fact.</span><span class="mora-row-fact-val" id="obs-fact">—</span></div>
+        <div class="mora-row-fact"><span class="mora-row-fact-lbl">Impagado</span><span class="mora-row-fact-val" id="obs-fact">—</span></div>
       </div>
     </div>
   </div>
@@ -315,7 +339,7 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
     <div class="mora-rows">
       <div class="mora-row actual">
         <div class="mora-row-top"><div><span class="lbl">Mora actual /</span><span class="lbl-sub">Impagos previos a conv.</span></div><span class="mora-row-pct" id="esdesign-mora">—</span></div>
-        <div class="mora-row-fact"><span class="mora-row-fact-lbl">Fact.</span><span class="mora-row-fact-val" id="esdesign-fact">—</span></div>
+        <div class="mora-row-fact"><span class="mora-row-fact-lbl">Impagado</span><span class="mora-row-fact-val" id="esdesign-fact">—</span></div>
       </div>
     </div>
   </div>
@@ -325,8 +349,24 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
     <div class="mora-rows">
       <div class="mora-row actual">
         <div class="mora-row-top"><div><span class="lbl">Mora actual /</span><span class="lbl-sub">Impagos previos a conv.</span></div><span class="mora-row-pct" id="ucma-mora">—</span></div>
-        <div class="mora-row-fact"><span class="mora-row-fact-lbl">Fact.</span><span class="mora-row-fact-val" id="ucma-fact">—</span></div>
+        <div class="mora-row-fact"><span class="mora-row-fact-lbl">Impagado</span><span class="mora-row-fact-val" id="ucma-fact">—</span></div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== VISTA PREVIA IMPORTACIÓN PPT ===== -->
+<div class="imp-overlay" id="impOverlay">
+  <div class="imp-modal" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+    <h3 id="impTitle">Datos leídos del PPT</h3>
+    <p id="impSub"></p>
+    <table class="imp-table">
+      <thead><tr><th>Marca</th><th>Convocatoria</th><th>Importe impagado (€)</th><th>% impagado</th><th>Ahora en las tarjetas</th></tr></thead>
+      <tbody id="impBody"></tbody>
+    </table>
+    <div class="imp-actions">
+      <button type="button" class="ed-btn ed-btn-cancel" onclick="impCerrar()">Cancelar</button>
+      <button type="button" class="ed-btn ed-btn-save" id="impGuardar" onclick="impGuardarDatos()">Guardar</button>
     </div>
   </div>
 </div>
@@ -345,7 +385,7 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
       <div class="ed-row" style="border-bottom:1px solid rgba(0,212,240,0.15);padding-bottom:8px;">
         <span></span>
         <span style="font-size:9px;letter-spacing:0.06em;text-transform:uppercase;color:rgba(0,200,230,0.4);">% Mora actual</span>
-        <span style="font-size:9px;letter-spacing:0.06em;text-transform:uppercase;color:rgba(0,200,230,0.4);">Importe facturado</span>
+        <span style="font-size:9px;letter-spacing:0.06em;text-transform:uppercase;color:rgba(0,200,230,0.4);">Importe impagado</span>
       </div>
       <div class="ed-row">
         <span class="ed-brand-label" style="color:#1dcc84;">OBS</span>
@@ -597,18 +637,21 @@ function setVal(id,val){
   if(el)el.textContent=val??'—';
 }
 
+/* Redondeo sin decimales: por encima de ,5 al alza; ,5 o menos a la baja */
+function redondear(n){ return Math.ceil(Number(n.toFixed(6))-0.5); }
+
 function formatImporte(val){
   if(!val||val===''||val==='null')return'—';
   const n=parseFloat(val);
   if(isNaN(n))return'—';
-  return new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n);
+  return new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(redondear(n));
 }
 
 function formatPct(val){
   if(!val||val===''||val==='null')return'—';
   const n=parseFloat(val);
   if(isNaN(n))return'—';
-  return (n*100).toFixed(1)+'%';
+  return redondear(n*100)+'%';
 }
 
 function renderCards(){
@@ -696,7 +739,7 @@ cierreEl.addEventListener('keydown', e=>{
 });
 
 loadCierreLabel();
-load();
+const datosCargados=load();
 
 /* ── EDITAR DATOS MANUALMENTE (mora % / facturación por marca) ── */
 const MARCA_LABELS = { obs:'OBS', inesdi:'INESDI', esdesign:'ESDesign', ucma:'UCMA' };
@@ -778,6 +821,286 @@ async function guardarDatosEditados(){
   btn.disabled = false;
   btn.textContent = 'Guardar';
 }
+
+/* ================================================================
+   IMPORTAR PPT DE MOROSIDAD
+   Lee las diapositivas con punto rojo. Las tablas son imágenes, así que se
+   leen celda a celda con Tesseract en el propio navegador (no sale ningún dato).
+   ================================================================ */
+const IMP_LIBS=['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
+                'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'];
+// Posición de cada columna en la tabla del PPT (15 columnas)
+const IMP_COL={marca:0, conv:1, vdo:5, importe:10, pct:11};
+const IMP_NUM_COLS=15;
+let impFilas=[], impOcupado=false;
+
+function impEstado(t){ document.getElementById('impEstado').textContent=t; }
+function impScript(src){
+  return new Promise((ok,ko)=>{
+    if(document.querySelector('script[src="'+src+'"]')) return ok();
+    const el=document.createElement('script');
+    el.src=src; el.onload=ok;
+    el.onerror=()=>{ el.remove(); ko(new Error('No se ha podido cargar el lector. Revisa la conexión.')); };
+    document.head.appendChild(el);
+  });
+}
+function impXml(txt){ return new DOMParser().parseFromString(txt,'application/xml'); }
+function impTags(nodo,nombre){ return Array.from(nodo.getElementsByTagName(nombre)); }
+async function impRels(zip,ruta){
+  const i=ruta.lastIndexOf('/');
+  const f=zip.file(ruta.slice(0,i)+'/_rels'+ruta.slice(i)+'.rels');
+  const mapa={};
+  if(f) impTags(impXml(await f.async('string')),'Relationship').forEach(r=>{ mapa[r.getAttribute('Id')]=r.getAttribute('Target'); });
+  return mapa;
+}
+
+/* Devuelve las imágenes de tabla de las diapositivas que tienen punto rojo */
+async function impImagenesMarcadas(zip){
+  const pres=impXml(await zip.file('ppt/presentation.xml').async('string'));
+  const presRels=await impRels(zip,'ppt/presentation.xml');
+  const imagenes=[];
+  const ids=impTags(pres,'p:sldId');
+  for(let n=0;n<ids.length;n++){
+    const ruta='ppt/'+presRels[ids[n].getAttribute('r:id')].replace(/^\/?(ppt\/)?/,'');
+    const doc=impXml(await zip.file(ruta).async('string'));
+    const puntoRojo=impTags(doc,'p:sp').some(sp=>
+      impTags(sp,'a:prstGeom').some(g=>g.getAttribute('prst')==='ellipse') &&
+      impTags(sp,'a:srgbClr').some(c=>c.getAttribute('val').toUpperCase()==='FF0000'));
+    if(!puntoRojo) continue;
+    const rels=await impRels(zip,ruta);
+    for(const pic of impTags(doc,'p:pic')){
+      const ext=impTags(pic,'a:ext').find(e=>e.getAttribute('cx'));
+      const blip=impTags(pic,'a:blip')[0];
+      if(!ext || !blip || Number(ext.getAttribute('cx'))<5000000) continue; // descarta logos
+      const media='ppt/'+rels[blip.getAttribute('r:embed')].replace(/^(\.\.\/|\/ppt\/)/,'');
+      imagenes.push({diapo:n+1, blob:await zip.file(media).async('blob')});
+    }
+  }
+  return imagenes;
+}
+
+/* Localiza las líneas de la tabla para recortar cada celda */
+function impRejilla(canvas){
+  const W=canvas.width,H=canvas.height;
+  const px=canvas.getContext('2d').getImageData(0,0,W,H).data;
+  const gris=(x,y)=>{const i=(y*W+x)*4; return (px[i]+px[i+1]+px[i+2])/3;};
+  const lineaH=y=>{let n=0; for(let x=0;x<W;x++) if(gris(x,y)<245) n++; return n/W>0.9;};
+  let y=0; while(y<H && !lineaH(y)) y++;
+  while(y<H && lineaH(y)) y++;           // fin de la cabecera gris
+  const inicio=y, filas=[];
+  let desde=y;
+  for(;y<H;y++){
+    if(lineaH(y)){ if(y-desde>10) filas.push([desde,y]); desde=y+1; }
+  }
+  if(H-desde>10) filas.push([desde,H]);
+  const cortes=[];
+  for(let x=1;x<W-1;x++){
+    let n=0; for(let k=inicio;k<H;k++){const g=gris(x,k); if(g>150&&g<236) n++;}
+    if(n/(H-inicio)>0.6 && (!cortes.length || x-cortes[cortes.length-1]>3)) cortes.push(x);
+  }
+  const bordes=[0,...cortes,W];
+  return {filas, cols:bordes.slice(0,-1).map((x,i)=>[x,bordes[i+1]])};
+}
+
+async function impLeerCelda(worker,canvas,col,fila){
+  const m=2, k=4;
+  const w=col[1]-col[0]-m*2, h=fila[1]-fila[0]-m*2;
+  const c=document.createElement('canvas');
+  c.width=w*k+40; c.height=h*k+40;
+  const g=c.getContext('2d');
+  g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+  g.imageSmoothingQuality='high';
+  g.drawImage(canvas,col[0]+m,fila[0]+m,w,h,20,20,w*k,h*k);
+  const r=await worker.recognize(c);
+  return r.data.text.trim();
+}
+
+/* "1.093.510,80" -> 1093510.8 · "9,3 %" -> 9.3 */
+function impNumero(t){
+  const limpio=String(t).replace(/[^\d.,-]/g,'').replace(/\./g,'').replace(',','.');
+  const n=parseFloat(limpio);
+  return isNaN(n)?null:n;
+}
+/* La coma es fácil de perder al leer y el nº de decimales de cada columna es fijo
+   (importe: 2, porcentaje: 1), así que se leen solo las cifras */
+function impDecimal(t,decimales){
+  const cifras=String(t).replace(/\D/g,'');
+  return cifras ? Number(cifras)/Math.pow(10,decimales) : null;
+}
+function impMarca(t){
+  const x=t.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(x.startsWith('ES')) return 'esdesign';
+  if(x.startsWith('IN')) return 'inesdi';
+  if(x.startsWith('U')) return 'ucma';
+  if(x.startsWith('O')||x.startsWith('0')) return 'obs';
+  return null;
+}
+
+/* Lee una tabla: una fila por convocatoria + la fila de Total para comprobar */
+async function impLeerTabla(worker,img){
+  const bmp=await createImageBitmap(img.blob);
+  const canvas=document.createElement('canvas');
+  canvas.width=bmp.width; canvas.height=bmp.height;
+  const g=canvas.getContext('2d',{willReadFrequently:true});
+  g.fillStyle='#fff'; g.fillRect(0,0,canvas.width,canvas.height);
+  g.drawImage(bmp,0,0);
+  const {filas,cols}=impRejilla(canvas);
+  if(cols.length!==IMP_NUM_COLS || filas.length<2)
+    throw new Error('La tabla de la diapositiva '+img.diapo+' no tiene el formato esperado.');
+  const celda=(f,c)=>impLeerCelda(worker,canvas,cols[c],filas[f]);
+  const datos=[];
+  for(let f=0;f<filas.length-1;f++){
+    const marca=impMarca(await celda(f,IMP_COL.marca));
+    const conv=(await celda(f,IMP_COL.conv)).replace(/\s/g,'').match(/(20\d\d)\D?(\d\d)/);
+    const vdo=impNumero(await celda(f,IMP_COL.vdo));
+    const importe=impDecimal(await celda(f,IMP_COL.importe),2);
+    const pct=impDecimal(await celda(f,IMP_COL.pct),1);
+    if(!marca || !conv || importe===null || pct===null)
+      throw new Error('No he podido leer una fila de la diapositiva '+img.diapo+'.');
+    const mes=Number(conv[2]);
+    const periodo=(mes===3||mes===4)?'abril':((mes===9||mes===10)?'octubre':null);
+    if(!periodo) throw new Error('Convocatoria inesperada ('+conv[1]+'-'+conv[2]+') en la diapositiva '+img.diapo+'.');
+    datos.push({marca, anyo:conv[1], periodo, mes:conv[2], vdo, importe, pct, diapo:img.diapo});
+  }
+  const total=impDecimal(await celda(filas.length-1,IMP_COL.importe),2);
+  const suma=datos.reduce((a,d)=>a+d.importe,0);
+  const cuadraTotal=total!==null && Math.abs(total-suma)<1;
+  datos.forEach(d=>{
+    // comprobaciones cruzadas: la suma cuadra con el Total y el % con importe / vencido
+    d.ok=cuadraTotal && d.vdo>0 && Math.abs(d.importe/d.vdo*100-d.pct)<=0.06;
+  });
+  return datos;
+}
+
+/* Agrupa por marca y convocatoria (OBS: marzo + abril) */
+function impAgrupar(datos){
+  const grupos={};
+  datos.forEach(d=>{
+    const k=d.anyo+'|'+d.periodo+'|'+d.marca;
+    (grupos[k]=grupos[k]||[]).push(d);
+  });
+  return Object.values(grupos).map(g=>{
+    const suma=g.reduce((a,d)=>a+d.importe,0);
+    const vdo=g.reduce((a,d)=>a+(d.vdo||0),0);
+    // Con desglose, el % no se suma: se recalcula sobre el total vencido
+    // Se redondea una sola vez, al final
+    const importe=redondear(suma);
+    const pct=redondear(g.length===1 ? g[0].pct : suma/vdo*100);
+    return {marca:g[0].marca, anyo:g[0].anyo, periodo:g[0].periodo, importe, pct,
+            ok:g.every(d=>d.ok), meses:g.map(d=>d.mes).sort(), diapo:g[0].diapo};
+  }).sort((a,b)=>(MARCAS_ORDEN.indexOf(a.marca)-MARCAS_ORDEN.indexOf(b.marca))
+            || a.anyo.localeCompare(b.anyo) || a.periodo.localeCompare(b.periodo));
+}
+const MARCAS_ORDEN=['inesdi','obs','esdesign','ucma'];
+
+async function impProcesar(file){
+  if(!file || impOcupado) return;
+  if(!/\.pptx$/i.test(file.name)){ alert('Solo puedo leer archivos .pptx'); return; }
+  impOcupado=true;
+  let worker=null;
+  try{
+    impEstado('Abriendo el PPT…');
+    for(const src of IMP_LIBS) await impScript(src);
+    const zip=await JSZip.loadAsync(file);
+    const imagenes=await impImagenesMarcadas(zip);
+    if(!imagenes.length) throw new Error('No he encontrado diapositivas con punto rojo.');
+    impEstado('Preparando el lector…');
+    worker=await Tesseract.createWorker('eng');
+    await worker.setParameters({tessedit_pageseg_mode:'7'});
+    const datos=[];
+    for(let i=0;i<imagenes.length;i++){
+      impEstado('Leyendo tabla '+(i+1)+' de '+imagenes.length+'…');
+      datos.push(...await impLeerTabla(worker,imagenes[i]));
+    }
+    impFilas=impAgrupar(datos);
+    await datosCargados;
+    impPintar(file.name);
+  }catch(e){
+    console.error('Importar PPT:',e);
+    alert('No se ha podido leer el PPT.\n\n'+e.message);
+  }finally{
+    if(worker) await worker.terminate();
+    impOcupado=false;
+    impEstado('o haz clic para elegirlo (.pptx)');
+    document.getElementById('impFile').value='';
+  }
+}
+
+function impActual(f){ return cobrosData[f.anyo]?.[f.marca]?.[f.periodo]||{}; }
+function impPintar(nombre){
+  const avisos=impFilas.filter(f=>!f.ok).length;
+  const faltan=MARCAS.filter(m=>!impFilas.some(f=>f.marca===m)).map(m=>MARCA_LABELS[m]);
+  document.getElementById('impSub').textContent=nombre+' · '+impFilas.length+' datos. Al guardar: cierre de mes de '+impMesCierre()+'. '
+    +(avisos?'⚠️ Revisa las filas en amarillo: no cuadran con los totales del PPT.':'Todas las cifras cuadran con los totales del PPT.')
+    +(faltan.length?' ⚠️ No hay datos de: '+faltan.join(', ')+'.':'');
+  document.getElementById('impBody').innerHTML=impFilas.map((f,i)=>{
+    const a=impActual(f);
+    const nota=f.meses.length>1?'<span class="imp-note">Suma de meses '+f.meses.join(' + ')+'</span>':'';
+    return '<tr class="'+(f.ok?'':'imp-warn')+'"><td><b>'+MARCA_LABELS[f.marca]+'</b></td>'
+      +'<td>'+(f.periodo==='abril'?'Abril ':'Octubre ')+f.anyo+nota+'<span class="imp-note">Diapositiva '+f.diapo+'</span></td>'
+      +'<td><input type="number" step="1" id="imp-imp-'+i+'" value="'+f.importe+'"></td>'
+      +'<td><input type="number" step="1" class="imp-pct" id="imp-pct-'+i+'" value="'+f.pct+'"></td>'
+      +'<td>'+formatImporte(a.importe)+' · '+formatPct(a.pct)+'</td></tr>';
+  }).join('');
+  document.getElementById('impOverlay').classList.add('show');
+}
+function impCerrar(){ document.getElementById('impOverlay').classList.remove('show'); }
+
+/* "Datos a cierre de mes de…": siempre el mes anterior al día en que se sube el PPT */
+function impMesCierre(hoy=new Date()){
+  const d=new Date(hoy.getFullYear(), hoy.getMonth()-1, 1);
+  return (d.toLocaleDateString('es-ES',{month:'long'})+' '+d.getFullYear()).toUpperCase();
+}
+
+/* Guarda solo lo que cambia, para gastar el mínimo de escrituras en el KV */
+async function impGuardarDatos(){
+  const btn=document.getElementById('impGuardar');
+  const cambios=[];
+  impFilas.forEach((f,i)=>{
+    const imp=document.getElementById('imp-imp-'+i).value.trim();
+    const pct=document.getElementById('imp-pct-'+i).value.trim();
+    const nImp=redondear(parseFloat(imp)), nPct=redondear(parseFloat(pct));
+    const value={ pct: String(nPct/100), importe: String(nImp) };
+    const a=impActual(f);
+    // si en pantalla ya se ve lo mismo, no se escribe en el KV
+    const igual=redondear(parseFloat(a.importe))===nImp && redondear(parseFloat(a.pct)*100)===nPct;
+    if(!igual && imp!=='' && pct!=='') cambios.push({f,value});
+  });
+  btn.disabled=true; btn.textContent='Guardando…';
+  const fallos=[];
+  for(const {f,value} of cambios){
+    const key=kvKeyFor(f.marca,f.periodo,f.anyo);
+    const nombre=MARCA_LABELS[f.marca]+' '+f.periodo+' '+f.anyo;
+    try{
+      const res=await fetch(`${WORKER_URL}/kv`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,value})});
+      if(!res.ok){ fallos.push(nombre); continue; }
+      if(!cobrosData[f.anyo]) cobrosData[f.anyo]={};
+      if(!cobrosData[f.anyo][f.marca]) cobrosData[f.anyo][f.marca]={};
+      cobrosData[f.anyo][f.marca][f.periodo]=value;
+    }catch(e){ console.error('Error guardando',key,e); fallos.push(nombre); }
+  }
+  btn.disabled=false; btn.textContent='Guardar';
+  renderCards();
+  if(fallos.length){ alert('⚠️ No se han guardado:\n\n'+fallos.join('\n')+'\n\nVuelve a darle a Guardar.'); return; }
+  const mesCierre=impMesCierre();
+  if(cierreEl.textContent.trim().toUpperCase()!==mesCierre){
+    cierreEl.textContent=mesCierre;
+    await saveCierreLabel();
+  }
+  impCerrar();
+  impEstado(cambios.length?'✓ '+cambios.length+' datos actualizados':'✓ Sin cambios: ya estaba al día');
+}
+
+(function(){
+  const zona=document.getElementById('impDrop'), input=document.getElementById('impFile');
+  zona.addEventListener('click',()=>{ if(!impOcupado) input.click(); });
+  input.addEventListener('change',()=>impProcesar(input.files[0]));
+  ['dragenter','dragover'].forEach(ev=>zona.addEventListener(ev,e=>{ e.preventDefault(); zona.classList.add('over'); }));
+  ['dragleave','drop'].forEach(ev=>zona.addEventListener(ev,()=>zona.classList.remove('over')));
+  zona.addEventListener('drop',e=>{ e.preventDefault(); impProcesar(e.dataTransfer.files[0]); });
+  // si el archivo cae fuera del recuadro, que el navegador no lo abra
+  ['dragover','drop'].forEach(ev=>window.addEventListener(ev,e=>e.preventDefault()));
+})();
 
 /* ================================================================
    GESTOR COMÚN DE BURBUJAS — nombre, color, icono, acción, borrar, añadir
