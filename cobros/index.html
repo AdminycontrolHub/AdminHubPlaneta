@@ -877,17 +877,16 @@ const datosCargados=load();
 /* ── EXTRAER COMPARATIVA EN EXCEL (disponible también en el enlace externo) ── */
 const XL_LIB='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
 
-/* Convocatorias con datos, de la más reciente a la más antigua, con las mismas reglas que la pantalla */
+/* Convocatorias con datos, de la más reciente a la más antigua, cada cifra con el mes de su PPT */
 function comparativaDatos(){
-  const cierre=ultimoCierre(), bloques=[];
+  const bloques=[];
   const hay=v=>v!==undefined && v!==null && v!=='' && v!=='null' && !isNaN(parseFloat(v));
   Object.keys(cobrosData).sort().reverse().forEach(anyo=>{
     ['octubre','abril'].forEach(conv=>{
       const filas=MARCAS.map(m=>{
-        let d=cobrosData[anyo][m]?.[conv]||{};
-        if(d.importe && d.cierre && d.cierre!==cierre) d={...d, antPct:d.pct, antImporte:d.importe};
+        const d=cobrosData[anyo][m]?.[conv]||{};
         const imp=v=>hay(v)?redondear(parseFloat(v)):null, pct=v=>hay(v)?parseFloat(v):null;
-        return {marca:MARCA_LABELS[m], importe:imp(d.importe), pct:pct(d.pct), antImporte:imp(d.antImporte), antPct:pct(d.antPct)};
+        return {marca:MARCA_LABELS[m], importe:imp(d.importe), pct:pct(d.pct), antImporte:imp(d.antImporte), antPct:pct(d.antPct), cierre:d.cierre||'', antCierre:d.antCierre||''};
       });
       if(filas.some(f=>f.importe!==null || f.pct!==null || f.antImporte!==null))
         bloques.push({titulo:(conv==='abril'?'Abril ':'Octubre ')+anyo, filas});
@@ -899,7 +898,7 @@ function comparativaDatos(){
 function comparativaLibro(bloques){
   const wb=new ExcelJS.Workbook();
   const ws=wb.addWorksheet('Comparativa',{views:[{showGridLines:false}], pageSetup:{orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0}});
-  ws.columns=[16,21,11,21,11,18,13].map(width=>({width}));
+  ws.columns=[16,21,13,21,13,18,13].map(width=>({width}));
   const EUR='#,##0 €', PCT='0.0%', DIF_EUR='"▲ "#,##0 €;"▼ "#,##0 €;"= "0 €', DIF_PTS='"▲ "0.0;"▼ "0.0;"= "0.0';
   const linea={style:'thin', color:{argb:'FFBFC8D2'}};
   const fondo=argb=>({type:'pattern', pattern:'solid', fgColor:{argb}});
@@ -912,7 +911,12 @@ function comparativaLibro(bloques){
   bloques.forEach(b=>{
     ws.addRow([]);
     const t=ws.addRow([b.titulo]); t.font={bold:true, size:12};
-    const g=ws.addRow(['','Datos actuales','','Datos anteriores','','Desviación','']);
+    /* Mes de cada columna; si las marcas vienen de cierres distintos se detalla en cada fila */
+    const meses=(campo,valor)=>[...new Set(b.filas.filter(f=>f[valor]!==null).map(f=>f[campo]))];
+    const act_=meses('cierre','importe'), ant_=meses('antCierre','antImporte');
+    const titulo=(lista,generico)=> lista.length===1 && lista[0] ? 'A cierre de '+lista[0].toLowerCase() : generico;
+    const mixto=act_.length>1 || ant_.length>1;
+    const g=ws.addRow(['',titulo(act_,'Cierre actual'),'',titulo(ant_,'Cierre anterior'),'','Desviación','']);
     [[2,3],[4,5],[6,7]].forEach(([a,z])=>ws.mergeCells(g.number,a,g.number,z));
     const c=ws.addRow(['Marca','Importe impagado','%','Importe impagado','%','Importe','Puntos %']);
     [g,c].forEach(fila=>{
@@ -926,6 +930,7 @@ function comparativaLibro(bloques){
     const primera=c.number+1;
     b.filas.forEach(f=>{
       const r=ws.addRow([f.marca, f.importe, f.pct, f.antImporte, f.antPct]), n=r.number;
+      if(mixto) r.getCell(1).value=f.marca+' ('+[f.importe!==null&&f.cierre, f.antImporte!==null&&f.antCierre].map(x=>x?x.toLowerCase():'—').join(' / ')+')';
       [EUR,PCT,EUR,PCT].forEach((fmt,i)=>{ r.getCell(i+2).numFmt=fmt; });
       if(f.importe!==null && f.antImporte!==null){
         const dif=f.importe-f.antImporte;
@@ -1029,7 +1034,7 @@ async function guardarDatosEditados(){
       const cierre = ultimoCierre() || cierreEl.textContent.trim().toUpperCase();
       // corregir una cifra del mismo cierre mantiene su "anterior"; si no, lo que había pasa a serlo
       if(cambia && !(previo.cierre===cierre && previo.antImporte)){
-        Object.assign(value, {antPct:previo.pct, antImporte:previo.importe, cierre});
+        Object.assign(value, {antPct:previo.pct, antImporte:previo.importe, cierre, antCierre: previo.cierre!==cierre ? previo.cierre : undefined});
       }
       const payload = JSON.stringify(value);
       const key = kvKeyFor(m, convActiva, yearActivo);
@@ -1083,7 +1088,7 @@ const IMP_LIBS=['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
 // Posición de cada columna en la tabla del PPT (15 columnas)
 const IMP_COL={marca:0, conv:1, vdo:5, importe:10, pct:11};
 const IMP_NUM_COLS=15;
-let impFilas=[], impOcupado=false, impAnterior=false;
+let impFilas=[], impOcupado=false, impAnterior=false, impCierre='';
 const IMP_TEXTO={nuevo:'o haz clic para elegirlo (.pptx)', anterior:'solo se usa para comparar, no cambia las tarjetas'};
 
 function impEstado(t){ document.getElementById(impAnterior?'antEstado':'impEstado').textContent=t; }
@@ -1104,6 +1109,19 @@ async function impRels(zip,ruta){
   const mapa={};
   if(f) impTags(impXml(await f.async('string')),'Relationship').forEach(r=>{ mapa[r.getAttribute('Id')]=r.getAttribute('Target'); });
   return mapa;
+}
+
+/* Mes de cierre del PPT: la primera diapositiva pone el mes de presentación, así que el cierre es el anterior */
+async function impMesPPT(zip){
+  const pres=impXml(await zip.file('ppt/presentation.xml').async('string'));
+  const presRels=await impRels(zip,'ppt/presentation.xml');
+  const primera=impTags(pres,'p:sldId')[0];
+  const doc=impXml(await zip.file('ppt/'+presRels[primera.getAttribute('r:id')].replace(/^\/?(ppt\/)?/,'')).async('string'));
+  const texto=impTags(doc,'a:p').map(p=>impTags(p,'a:t').map(t=>t.textContent).join('')).join(' ');
+  const hallado=texto.toUpperCase().match(new RegExp('('+MESES_ES.join('|')+')\\s*(?:DE\\s+)?(20\\d\\d)'));
+  if(!hallado) throw new Error('No he encontrado el mes en la primera diapositiva.');
+  const n=Number(hallado[2])*12+MESES_ES.indexOf(hallado[1])-1;
+  return MESES_ES[n%12]+' '+Math.floor(n/12);
 }
 
 /* Devuelve las imágenes de tabla de las diapositivas que tienen punto rojo */
@@ -1258,6 +1276,7 @@ async function impProcesar(file, anterior){
     impEstado('Abriendo el PPT…');
     for(const src of IMP_LIBS) await impScript(src);
     const zip=await JSZip.loadAsync(file);
+    impCierre=await impMesPPT(zip);
     const imagenes=await impImagenesMarcadas(zip);
     if(!imagenes.length) throw new Error('No he encontrado diapositivas con punto rojo.');
     impEstado('Preparando el lector…');
@@ -1293,11 +1312,15 @@ function impPintar(nombre){
   MARCAS.forEach(m=>convs.forEach(c=>{
     if(!impFilas.some(f=>f.marca===m && f.anyo+'|'+f.periodo===c)) faltan.push(MARCA_LABELS[m]+' '+c.split('|').reverse().join(' '));
   }));
-  document.getElementById('impSub').textContent=nombre+' · '+impFilas.length+' datos. '+(impAnterior
+  const cargado=ultimoCierre();
+  const desfase=cargado && (impAnterior ? ordenCierre(impCierre)>=ordenCierre(cargado) : ordenCierre(impCierre)<ordenCierre(cargado));
+  document.getElementById('impSub').textContent=nombre+' · '+impFilas.length+' datos. '
+    +(desfase?'⚠️ Es del cierre de '+impCierre+' y en las tarjetas está '+cargado+': comprueba la zona en la que lo has soltado. ':'')
+    +(impAnterior
       ? (impFilas.every(f=>{const a=impActual(f); return redondear(parseFloat(a.importe))===redondear(f.importe);})
           ? '⚠️ Son iguales a los que ya hay en las tarjetas: comprueba que es el PPT anterior. '
-          : 'Las tarjetas no cambian. ')
-      : 'Al guardar: cierre de mes de '+impMesCierre()+'. ')
+          : 'Cierre anterior: '+impCierre+'. Las tarjetas no cambian. ')
+      : 'Al guardar: cierre de mes de '+impCierre+'. ')
     +(avisos?'⚠️ Revisa las filas en amarillo: no cuadran con los totales del PPT.':'Todas las cifras cuadran con los totales del PPT.')
     +(faltan.length?' ⚠️ No hay datos de: '+faltan.join(', ')+'.':'');
   document.getElementById('impBody').innerHTML=impFilas.map((f,i)=>{
@@ -1313,18 +1336,12 @@ function impPintar(nombre){
 }
 function impCerrar(){ document.getElementById('impOverlay').classList.remove('show'); }
 
-/* "Datos a cierre de mes de…": siempre el mes anterior al día en que se sube el PPT */
-function impMesCierre(hoy=new Date()){
-  const d=new Date(hoy.getFullYear(), hoy.getMonth()-1, 1);
-  return (d.toLocaleDateString('es-ES',{month:'long'})+' '+d.getFullYear()).toUpperCase();
-}
-
 /* Guarda solo lo que cambia, para gastar el mínimo de escrituras en el KV */
 async function impGuardarDatos(){
   const btn=document.getElementById('impGuardar');
   const cambios=[];
-  const cierreActual=ultimoCierre()||impMesCierre();
-  const mesCierre=impMesCierre();
+  const mesCierre=impCierre;
+  const cierreActual=ultimoCierre()||cierreEl.textContent.trim().toUpperCase();
   impFilas.forEach((f,i)=>{
     const imp=document.getElementById('imp-imp-'+i).value.trim();
     const pct=document.getElementById('imp-pct-'+i).value.trim();
@@ -1334,9 +1351,9 @@ async function impGuardarDatos(){
     const a=impActual(f);
     if(impAnterior){
       // solo rellena el "antes"; las cifras actuales no se tocan
-      const ant={antPct:value.pct, antImporte:value.importe};
-      if(a.antPct!==ant.antPct || a.antImporte!==ant.antImporte){
-        cambios.push({f,value:{...a, ...ant, ...(a.importe?{cierre:cierreActual}:{})}});
+      const ant={antPct:value.pct, antImporte:value.importe, antCierre:mesCierre};
+      if(a.antPct!==ant.antPct || a.antImporte!==ant.antImporte || a.antCierre!==ant.antCierre){
+        cambios.push({f,value:{...a, ...ant, ...(a.importe?{cierre:a.cierre||cierreActual}:{})}});
       }
       return;
     }
@@ -1344,15 +1361,15 @@ async function impGuardarDatos(){
     const igual=redondear(parseFloat(a.importe))===nImp && Math.round(parseFloat(a.pct)*1000)===Math.round(nPct*10);
     if(a.importe && a.pct){
       let ant;
-      if(a.cierre===mesCierre) ant={antPct:a.antPct, antImporte:a.antImporte};   // PPT del mismo mes: se mantiene
+      if(a.cierre===mesCierre) ant={antPct:a.antPct, antImporte:a.antImporte, antCierre:a.antCierre};   // PPT del mismo mes: se mantiene
       else if(!a.cierre && redondear(parseFloat(a.importe))===nImp) ant={antPct:value.pct, antImporte:value.importe};
-      else ant={antPct:a.pct, antImporte:a.importe};
+      else ant={antPct:a.pct, antImporte:a.importe, antCierre:a.cierre};
       if(ant.antImporte) Object.assign(value, ant);
     } else if(a.antImporte){
-      Object.assign(value, {antPct:a.antPct, antImporte:a.antImporte});   // PPT anterior subido primero
+      Object.assign(value, {antPct:a.antPct, antImporte:a.antImporte, antCierre:a.antCierre});   // PPT anterior subido primero
     }
-    // un dato guardado sin mes de cierre se reescribe una vez para poder compararlo
-    if(!igual || (!a.cierre && value.antImporte)) cambios.push({f,value});
+    // aunque la cifra no cambie, en un cierre nuevo hay que anotar el mes
+    if(!igual || a.cierre!==mesCierre) cambios.push({f,value});
   });
   btn.disabled=true; btn.textContent='Guardando…';
   const fallos=[];
