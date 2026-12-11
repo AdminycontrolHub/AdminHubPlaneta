@@ -322,6 +322,10 @@ body.consulta .cierre-editable{cursor:default;border-bottom:none;}
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
     <span id="txtCopiarEnlace">Copiar enlace externo</span>
   </button>
+  <button type="button" class="edit-data-btn" id="btnExtraer" onclick="extraerComparativa()" title="Descarga en Excel los datos actuales, los anteriores y la desviación de cada convocatoria">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+    <span id="txtExtraer">Extraer comparativa</span>
+  </button>
   <span class="cierre-label">
     DATOS A CIERRE DE MES DE
     <span id="cierre-mes" class="cierre-editable" contenteditable="true" spellcheck="false" title="Haz clic para editar. Se guarda automáticamente.">ABRIL 2026</span>
@@ -869,6 +873,116 @@ cierreEl.addEventListener('keydown', e=>{
 
 loadCierreLabel();
 const datosCargados=load();
+
+/* ── EXTRAER COMPARATIVA EN EXCEL (disponible también en el enlace externo) ── */
+const XL_LIB='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+
+/* Convocatorias con datos, de la más reciente a la más antigua, con las mismas reglas que la pantalla */
+function comparativaDatos(){
+  const cierre=ultimoCierre(), bloques=[];
+  const hay=v=>v!==undefined && v!==null && v!=='' && v!=='null' && !isNaN(parseFloat(v));
+  Object.keys(cobrosData).sort().reverse().forEach(anyo=>{
+    ['octubre','abril'].forEach(conv=>{
+      const filas=MARCAS.map(m=>{
+        let d=cobrosData[anyo][m]?.[conv]||{};
+        if(d.importe && d.cierre && d.cierre!==cierre) d={...d, antPct:d.pct, antImporte:d.importe};
+        const imp=v=>hay(v)?redondear(parseFloat(v)):null, pct=v=>hay(v)?parseFloat(v):null;
+        return {marca:MARCA_LABELS[m], importe:imp(d.importe), pct:pct(d.pct), antImporte:imp(d.antImporte), antPct:pct(d.antPct)};
+      });
+      if(filas.some(f=>f.importe!==null || f.pct!==null || f.antImporte!==null))
+        bloques.push({titulo:(conv==='abril'?'Abril ':'Octubre ')+anyo, filas});
+    });
+  });
+  return bloques;
+}
+
+function comparativaLibro(bloques){
+  const wb=new ExcelJS.Workbook();
+  const ws=wb.addWorksheet('Comparativa',{views:[{showGridLines:false}], pageSetup:{orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0}});
+  ws.columns=[16,21,11,21,11,18,13].map(width=>({width}));
+  const EUR='#,##0 €', PCT='0.0%', DIF_EUR='"▲ "#,##0 €;"▼ "#,##0 €;"= "0 €', DIF_PTS='"▲ "0.0;"▼ "0.0;"= "0.0';
+  const linea={style:'thin', color:{argb:'FFBFC8D2'}};
+  const fondo=argb=>({type:'pattern', pattern:'solid', fgColor:{argb}});
+  const color=dif=>({argb: dif>0?'FFC62828':(dif<0?'FF1B7F4B':'FF595959')});
+  const cierreTxt=document.getElementById('cierre-mes').textContent.trim();
+
+  ws.addRow(['Comparativa de morosidad por marca y convocatoria']).font={bold:true, size:14};
+  ws.addRow(['Datos a cierre de mes de '+cierreTxt]).font={color:{argb:'FF595959'}};
+
+  bloques.forEach(b=>{
+    ws.addRow([]);
+    const t=ws.addRow([b.titulo]); t.font={bold:true, size:12};
+    const g=ws.addRow(['','Datos actuales','','Datos anteriores','','Desviación','']);
+    [[2,3],[4,5],[6,7]].forEach(([a,z])=>ws.mergeCells(g.number,a,g.number,z));
+    const c=ws.addRow(['Marca','Importe impagado','%','Importe impagado','%','Importe','Puntos %']);
+    [g,c].forEach(fila=>{
+      for(let i=1;i<=7;i++){
+        const x=fila.getCell(i);
+        x.fill=fondo('FF0B2540'); x.font={bold:true, color:{argb:'FFFFFFFF'}};
+        x.alignment={horizontal: i===1?'left':'center'};
+      }
+    });
+
+    const primera=c.number+1;
+    b.filas.forEach(f=>{
+      const r=ws.addRow([f.marca, f.importe, f.pct, f.antImporte, f.antPct]), n=r.number;
+      [EUR,PCT,EUR,PCT].forEach((fmt,i)=>{ r.getCell(i+2).numFmt=fmt; });
+      if(f.importe!==null && f.antImporte!==null){
+        const dif=f.importe-f.antImporte;
+        r.getCell(6).value={formula:'B'+n+'-D'+n, result:dif};
+        r.getCell(6).numFmt=DIF_EUR; r.getCell(6).font={color:color(dif)};
+      }
+      if(f.pct!==null && f.antPct!==null){
+        const dif=Math.round((f.pct-f.antPct)*1000)/10;
+        r.getCell(7).value={formula:'ROUND((C'+n+'-E'+n+')*100,1)', result:dif};
+        r.getCell(7).numFmt=DIF_PTS; r.getCell(7).font={color:color(dif)};
+      }
+      for(let i=1;i<=7;i++){
+        r.getCell(i).border={bottom:linea};
+        if(i>1 && r.getCell(i).value===null){ r.getCell(i).value='—'; r.getCell(i).alignment={horizontal:'right'}; }
+      }
+    });
+
+    /* Total solo de importes, y solo si están las cuatro marcas (si no, no sería comparable) */
+    const ultima=primera+b.filas.length-1;
+    const suma=k=>b.filas.every(f=>f[k]!==null) ? b.filas.reduce((a,f)=>a+f[k],0) : null;
+    const act=suma('importe'), ant=suma('antImporte');
+    const r=ws.addRow(['Total']), n=r.number;
+    r.font={bold:true};
+    const poner=(col,formula,result,fmt)=>{ const x=r.getCell(col); x.value={formula,result}; x.numFmt=fmt; };
+    if(act!==null) poner(2,'SUM(B'+primera+':B'+ultima+')',act,EUR);
+    if(ant!==null) poner(4,'SUM(D'+primera+':D'+ultima+')',ant,EUR);
+    if(act!==null && ant!==null){
+      poner(6,'B'+n+'-D'+n,act-ant,DIF_EUR);
+      r.getCell(6).font={bold:true, color:color(act-ant)};
+    }
+    for(let i=1;i<=7;i++) r.getCell(i).fill=fondo('FFEEF2F6');
+  });
+  return wb;
+}
+
+async function extraerComparativa(){
+  const btn=document.getElementById('btnExtraer'), txt=document.getElementById('txtExtraer');
+  btn.disabled=true; txt.textContent='Preparando…';
+  try{
+    await datosCargados;
+    const bloques=comparativaDatos();
+    if(!bloques.length){ alert('Todavía no hay datos que extraer.'); return; }
+    await impScript(XL_LIB);
+    const buffer=await comparativaLibro(bloques).xlsx.writeBuffer();
+    const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    const a=document.createElement('a');
+    const cierreTxt=document.getElementById('cierre-mes').textContent.trim().replace(/\s+/g,' ');
+    a.href=url; a.download='Comparativa morosidad '+cierreTxt+'.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+  }catch(e){
+    console.error('Error extrayendo la comparativa:', e);
+    alert('No se ha podido generar el Excel. Revisa la conexión e inténtalo de nuevo.');
+  }finally{
+    btn.disabled=false; txt.textContent='Extraer comparativa';
+  }
+}
 
 /* ── EDITAR DATOS MANUALMENTE (mora % / facturación por marca) ── */
 const MARCA_LABELS = { obs:'OBS', inesdi:'INESDI', esdesign:'ESDesign', ucma:'UCMA' };
