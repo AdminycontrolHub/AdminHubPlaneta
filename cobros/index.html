@@ -899,6 +899,10 @@ function comparativaDatos(){
   }).filter(b=>b.filas.length);
 }
 
+/* Borde blanco en todas las casillas de los encabezados */
+const LADO_BLANCO={style:'thin', color:{argb:'FFFFFFFF'}};
+const BORDE_CABECERA={top:LADO_BLANCO, left:LADO_BLANCO, bottom:LADO_BLANCO, right:LADO_BLANCO};
+
 function comparativaLibro(bloques){
   const wb=new ExcelJS.Workbook();
   const ws=wb.addWorksheet('Comparativa',{views:[{showGridLines:false}], pageSetup:{orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0}});
@@ -928,6 +932,7 @@ function comparativaLibro(bloques){
       for(let i=1;i<=7;i++){
         const x=fila.getCell(i);
         x.fill=fondo('FF0B2540'); x.font={bold:true, color:{argb:'FFFFFFFF'}};
+        x.border=BORDE_CABECERA;
         x.alignment={horizontal: i===1?'left':'center'};
       }
     });
@@ -993,6 +998,7 @@ function comparativaResumen(ws, filasPorConv, {EUR, PCT, DIF_EUR, DIF_PTS, linea
     for(let i=1;i<=7;i++){
       const x=fila.getCell(i);
       x.fill=fondo('FF0B2540'); x.font={bold:true, color:{argb:'FFFFFFFF'}};
+        x.border=BORDE_CABECERA;
       x.alignment={horizontal: i===1?'left':'center'};
     }
   });
