@@ -387,7 +387,7 @@ body.consulta .cierre-editable{cursor:default;border-bottom:none;}
   <div class="var-title" id="varTitulo">Variación respecto al cierre anterior</div>
   <div class="var-grid" id="varGrid"></div>
   <button type="button" class="imp-drop var-drop" id="antDrop">
-    <strong>Arrastra aquí el PPT del cierre anterior</strong>
+    <strong>Arrastra aquí el PPT del cierre con el que quieras comparar</strong>
     <span id="antEstado">solo se usa para comparar, no cambia las tarjetas</span>
   </button>
   <input type="file" id="antFile" accept=".pptx" hidden>
@@ -775,20 +775,23 @@ function varCifra(dif, texto){
 }
 
 function renderVariacion(){
-  document.getElementById('varTitulo').textContent = 'Variación respecto al cierre anterior · '
-    + (convActiva==='abril'?'Abril ':'Octubre ') + yearActivo;
-  const cierre=ultimoCierre();
+  /* El título lleva el mes del PPT con el que se compara; si hay varios, se ve en cada tarjeta */
+  const meses=[...new Set(MARCAS.map(m=>cobrosData[yearActivo]?.[m]?.[convActiva]||{}).filter(d=>d.antImporte).map(d=>d.antCierre||''))];
+  const respecto = meses.length>1 ? 'a distintos cierres'
+    : (meses[0] ? 'al cierre de '+meses[0].toLowerCase()
+    : (meses.length ? 'al cierre anterior (sin mes: vuelve a arrastrar ese PPT)' : 'al cierre anterior'));
+  document.getElementById('varTitulo').textContent = 'Variación respecto '+respecto+' · Convocatoria '
+    + (convActiva==='abril'?'abril ':'octubre ') + yearActivo;
   document.getElementById('varGrid').innerHTML = MARCAS.map(m=>{
-    let d = cobrosData[yearActivo]?.[m]?.[convActiva] || {};
-    // Si no cambió en el último cierre subido, lo anterior es lo mismo que hay ahora
-    if(d.importe && d.cierre && d.cierre!==cierre) d={...d, antPct:d.pct, antImporte:d.importe};
+    const d = cobrosData[yearActivo]?.[m]?.[convActiva] || {};
+    const antesDe = d.antCierre ? d.antCierre.toLowerCase() : 'antes';
     if(!d.antImporte || !d.antPct) return '<div class="var-cell var-igual"><div class="var-pct">—</div><div class="var-antes">sin dato anterior</div></div>';
-    if(!d.importe) return '<div class="var-cell var-igual"><div class="var-pct">—</div><div class="var-antes">antes '+formatPct(d.antPct)+' · '+formatImporte(d.antImporte)+'</div></div>';
+    if(!d.importe) return '<div class="var-cell var-igual"><div class="var-pct">—</div><div class="var-antes">'+antesDe+': '+formatPct(d.antPct)+' · '+formatImporte(d.antImporte)+'</div></div>';
     const difPct = Math.round((parseFloat(d.pct)-parseFloat(d.antPct))*1000)/10;
     const difImp = redondear(parseFloat(d.importe)) - redondear(parseFloat(d.antImporte));
     const pct = varCifra(difPct, Math.abs(difPct).toFixed(1)+'%');
     const imp = varCifra(difImp, new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(Math.abs(difImp)));
-    const antes = 'antes '+formatPct(d.antPct)+' · '+formatImporte(d.antImporte);
+    const antes = antesDe+': '+formatPct(d.antPct)+' · '+formatImporte(d.antImporte);
     return '<div class="var-cell"><div class="var-pct '+pct.clase+'">'+pct.texto+'</div>'
       +'<div class="var-imp '+imp.clase+'">'+imp.texto+'</div>'
       +'<div class="var-antes">'+antes+'</div></div>';
@@ -916,7 +919,7 @@ function comparativaLibro(bloques){
     const act_=meses('cierre','importe'), ant_=meses('antCierre','antImporte');
     const titulo=(lista,generico)=> lista.length===1 && lista[0] ? 'A cierre de '+lista[0].toLowerCase() : generico;
     const mixto=act_.length>1 || ant_.length>1;
-    const g=ws.addRow(['',titulo(act_,'Cierre actual'),'',titulo(ant_,'Cierre anterior'),'','Desviación','']);
+    const g=ws.addRow(['',titulo(act_,'Cierre actual'),'',titulo(ant_, ant_.length===1 ? 'Cierre sin mes registrado' : 'Distintos cierres'),'','Desviación','']);
     [[2,3],[4,5],[6,7]].forEach(([a,z])=>ws.mergeCells(g.number,a,g.number,z));
     const c=ws.addRow(['Marca','Importe impagado','%','Importe impagado','%','Importe','Puntos %']);
     [g,c].forEach(fila=>{
