@@ -220,7 +220,7 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .imp-actions{display:flex;justify-content:flex-end;gap:10px;position:sticky;bottom:-20px;margin:0 -22px -20px;padding:12px 22px 16px;background:#F5F0E8;}
 /* ===== VARIACIÓN DE LA ÚLTIMA CONVOCATORIA ===== */
 .stats-grid{padding-bottom:0;}
-.var-box{position:relative;z-index:10;margin:12px 32px 60px;border:1px solid rgba(0,212,240,0.28);border-radius:13px;background:rgba(0,16,32,0.85);padding:12px 0 14px;}
+.var-box{display:flex;flex-direction:column;position:relative;z-index:10;margin:12px 32px 60px;border:1px solid rgba(0,212,240,0.28);border-radius:13px;background:rgba(0,16,32,0.85);padding:12px 0 14px;}
 .var-title{padding:0 14px 10px;font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:rgba(0,212,240,0.65);}
 .var-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;text-align:center;}
 .var-cell + .var-cell{border-left:1px solid rgba(0,212,240,0.14);}
@@ -230,6 +230,7 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .var-sube{color:#ff6b6b;}
 .var-baja{color:#2fe08a;}
 .var-igual{color:rgba(225,245,255,0.7);}
+.imp-drop.var-drop{width:auto;height:64px;margin:12px 14px 0;align-self:stretch;display:flex;}
 @media(max-width:700px){.var-box{margin-left:16px;margin-right:16px;}.var-grid{grid-template-columns:repeat(2,1fr);row-gap:14px;}.var-cell + .var-cell{border-left:0;}}
 @media(max-width:400px){.var-grid{grid-template-columns:1fr;}}
 </style>
@@ -373,6 +374,11 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 <div class="var-box">
   <div class="var-title" id="varTitulo">Variación respecto al cierre anterior</div>
   <div class="var-grid" id="varGrid"></div>
+  <button type="button" class="imp-drop var-drop" id="antDrop">
+    <strong>Arrastra aquí el PPT del cierre anterior</strong>
+    <span id="antEstado">solo se usa para comparar, no cambia las tarjetas</span>
+  </button>
+  <input type="file" id="antFile" accept=".pptx" hidden>
 </div>
 
 <!-- ===== VISTA PREVIA IMPORTACIÓN PPT ===== -->
@@ -732,6 +738,7 @@ function renderVariacion(){
     // Si no cambió en el último cierre subido, lo anterior es lo mismo que hay ahora
     if(d.importe && d.cierre && d.cierre!==cierre) d={...d, antPct:d.pct, antImporte:d.importe};
     if(!d.antImporte || !d.antPct) return '<div class="var-cell var-igual"><div class="var-pct">—</div><div class="var-antes">sin dato anterior</div></div>';
+    if(!d.importe) return '<div class="var-cell var-igual"><div class="var-pct">—</div><div class="var-antes">antes '+formatPct(d.antPct)+' · '+formatImporte(d.antImporte)+'</div></div>';
     const difPct = Math.round((parseFloat(d.pct)-parseFloat(d.antPct))*1000)/10;
     const difImp = redondear(parseFloat(d.importe)) - redondear(parseFloat(d.antImporte));
     const pct = varCifra(difPct, Math.abs(difPct).toFixed(1)+'%');
@@ -921,9 +928,10 @@ const IMP_LIBS=['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
 // Posición de cada columna en la tabla del PPT (15 columnas)
 const IMP_COL={marca:0, conv:1, vdo:5, importe:10, pct:11};
 const IMP_NUM_COLS=15;
-let impFilas=[], impOcupado=false;
+let impFilas=[], impOcupado=false, impAnterior=false;
+const IMP_TEXTO={nuevo:'o haz clic para elegirlo (.pptx)', anterior:'solo se usa para comparar, no cambia las tarjetas'};
 
-function impEstado(t){ document.getElementById('impEstado').textContent=t; }
+function impEstado(t){ document.getElementById(impAnterior?'antEstado':'impEstado').textContent=t; }
 function impScript(src){
   return new Promise((ok,ko)=>{
     if(document.querySelector('script[src="'+src+'"]')) return ok();
@@ -1082,8 +1090,9 @@ function impAgrupar(datos){
 }
 const MARCAS_ORDEN=['inesdi','obs','esdesign','ucma'];
 
-async function impProcesar(file){
+async function impProcesar(file, anterior){
   if(!file || impOcupado) return;
+  impAnterior=!!anterior;
   if(!/\.pptx$/i.test(file.name)){ alert('Solo puedo leer archivos .pptx'); return; }
   impOcupado=true;
   let worker=null;
@@ -1110,16 +1119,22 @@ async function impProcesar(file){
   }finally{
     if(worker) await worker.terminate();
     impOcupado=false;
-    impEstado('o haz clic para elegirlo (.pptx)');
+    impEstado(impAnterior?IMP_TEXTO.anterior:IMP_TEXTO.nuevo);
     document.getElementById('impFile').value='';
+    document.getElementById('antFile').value='';
   }
 }
 
 function impActual(f){ return cobrosData[f.anyo]?.[f.marca]?.[f.periodo]||{}; }
 function impPintar(nombre){
+  document.getElementById('impTitle').textContent=impAnterior?'Datos del PPT anterior (solo para comparar)':'Datos leídos del PPT';
   const avisos=impFilas.filter(f=>!f.ok).length;
   const faltan=MARCAS.filter(m=>!impFilas.some(f=>f.marca===m)).map(m=>MARCA_LABELS[m]);
-  document.getElementById('impSub').textContent=nombre+' · '+impFilas.length+' datos. Al guardar: cierre de mes de '+impMesCierre()+'. '
+  document.getElementById('impSub').textContent=nombre+' · '+impFilas.length+' datos. '+(impAnterior
+      ? (impFilas.every(f=>{const a=impActual(f); return redondear(parseFloat(a.importe))===redondear(f.importe);})
+          ? '⚠️ Son iguales a los que ya hay en las tarjetas: comprueba que es el PPT anterior. '
+          : 'Las tarjetas no cambian. ')
+      : 'Al guardar: cierre de mes de '+impMesCierre()+'. ')
     +(avisos?'⚠️ Revisa las filas en amarillo: no cuadran con los totales del PPT.':'Todas las cifras cuadran con los totales del PPT.')
     +(faltan.length?' ⚠️ No hay datos de: '+faltan.join(', ')+'.':'');
   document.getElementById('impBody').innerHTML=impFilas.map((f,i)=>{
@@ -1145,6 +1160,7 @@ function impMesCierre(hoy=new Date()){
 async function impGuardarDatos(){
   const btn=document.getElementById('impGuardar');
   const cambios=[];
+  const cierreActual=ultimoCierre()||impMesCierre();
   const mesCierre=impMesCierre();
   impFilas.forEach((f,i)=>{
     const imp=document.getElementById('imp-imp-'+i).value.trim();
@@ -1153,6 +1169,14 @@ async function impGuardarDatos(){
     const nImp=redondear(parseFloat(imp)), nPct=Math.round(parseFloat(pct)*10)/10;
     const value={ pct: String(Number((nPct/100).toFixed(4))), importe: String(nImp), cierre: mesCierre };
     const a=impActual(f);
+    if(impAnterior){
+      // solo rellena el "antes"; las cifras actuales no se tocan
+      const ant={antPct:value.pct, antImporte:value.importe};
+      if(a.antPct!==ant.antPct || a.antImporte!==ant.antImporte){
+        cambios.push({f,value:{...a, ...ant, ...(a.importe?{cierre:cierreActual}:{})}});
+      }
+      return;
+    }
     // si en pantalla ya se ve lo mismo, no se escribe en el KV
     const igual=redondear(parseFloat(a.importe))===nImp && Math.round(parseFloat(a.pct)*1000)===Math.round(nPct*10);
     if(a.importe && a.pct){
@@ -1161,6 +1185,8 @@ async function impGuardarDatos(){
       else if(!a.cierre && redondear(parseFloat(a.importe))===nImp) ant={antPct:value.pct, antImporte:value.importe};
       else ant={antPct:a.pct, antImporte:a.importe};
       if(ant.antImporte) Object.assign(value, ant);
+    } else if(a.antImporte){
+      Object.assign(value, {antPct:a.antPct, antImporte:a.antImporte});   // PPT anterior subido primero
     }
     // un dato guardado sin mes de cierre se reescribe una vez para poder compararlo
     if(!igual || (!a.cierre && value.antImporte)) cambios.push({f,value});
@@ -1181,22 +1207,24 @@ async function impGuardarDatos(){
   btn.disabled=false; btn.textContent='Guardar';
   renderCards();
   if(fallos.length){ alert('⚠️ No se han guardado:\n\n'+fallos.join('\n')+'\n\nVuelve a darle a Guardar.'); return; }
-  if(cierreEl.textContent.trim().toUpperCase()!==mesCierre){
+  if(!impAnterior && cierreEl.textContent.trim().toUpperCase()!==mesCierre){
     cierreEl.textContent=mesCierre;
     await saveCierreLabel();
   }
-  seleccionarUltima();
+  if(impAnterior) renderCards(); else seleccionarUltima();
   impCerrar();
   impEstado(cambios.length?'✓ '+cambios.length+' datos actualizados':'✓ Sin cambios: ya estaba al día');
 }
 
 (function(){
-  const zona=document.getElementById('impDrop'), input=document.getElementById('impFile');
-  zona.addEventListener('click',()=>{ if(!impOcupado) input.click(); });
-  input.addEventListener('change',()=>impProcesar(input.files[0]));
-  ['dragenter','dragover'].forEach(ev=>zona.addEventListener(ev,e=>{ e.preventDefault(); zona.classList.add('over'); }));
-  ['dragleave','drop'].forEach(ev=>zona.addEventListener(ev,()=>zona.classList.remove('over')));
-  zona.addEventListener('drop',e=>{ e.preventDefault(); impProcesar(e.dataTransfer.files[0]); });
+  [['impDrop','impFile',false],['antDrop','antFile',true]].forEach(([idZona,idInput,anterior])=>{
+    const zona=document.getElementById(idZona), input=document.getElementById(idInput);
+    zona.addEventListener('click',()=>{ if(!impOcupado) input.click(); });
+    input.addEventListener('change',()=>impProcesar(input.files[0],anterior));
+    ['dragenter','dragover'].forEach(ev=>zona.addEventListener(ev,e=>{ e.preventDefault(); zona.classList.add('over'); }));
+    ['dragleave','drop'].forEach(ev=>zona.addEventListener(ev,()=>zona.classList.remove('over')));
+    zona.addEventListener('drop',e=>{ e.preventDefault(); impProcesar(e.dataTransfer.files[0],anterior); });
+  });
   // si el archivo cae fuera del recuadro, que el navegador no lo abra
   ['dragover','drop'].forEach(ev=>window.addEventListener(ev,e=>e.preventDefault()));
 })();
