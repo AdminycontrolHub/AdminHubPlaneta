@@ -236,7 +236,6 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 /* ===== ENLACE EXTERNO DE SOLO CONSULTA (#consulta) ===== */
 body.consulta #btnVolverHub, body.consulta #btnEditarDatos, body.consulta #btnCopiarEnlace, body.consulta .status-badge,
 body.consulta #cmSecretStar, body.consulta #cmSecretHintTooltip{display:none !important;}
-body.consulta .node{pointer-events:none;}
 body.consulta .cierre-editable{cursor:default;border-bottom:none;}
 </style>
 </head>
@@ -1460,8 +1459,11 @@ function bmRenderNodesRow(){
   }).join('');
 }
 
-function bmBubbleClick(id, nodeEl){
-  if(CONSULTA) return;
+function bmBubbleClick(id, nodeEl, autorizado){
+  if(CONSULTA && !autorizado){
+    cmRequestPassword(()=>bmBubbleClick(id, nodeEl, true), 'Introduce la contraseña para acceder a esta sección.');
+    return;
+  }
   document.querySelectorAll('#nodesRow .node').forEach(n=>n.classList.remove('active'));
   if(nodeEl) nodeEl.classList.add('active');
   const b = bmBubbles.find(x=>x.id===id);
