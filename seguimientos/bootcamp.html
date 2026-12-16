@@ -56,7 +56,7 @@ select.inp{cursor:pointer}
     </div></sc-if>
     <div style="display:flex;flex-direction:column;gap:6px">
       <sc-if value="{{fromHub}}" hint-placeholder-val="{{true}}"><a href="../index.html" style="align-self:flex-start;display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--inpline);border-radius:10px;padding:7px 13px;color:var(--ink);font-weight:700;font-size:13px;text-decoration:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>Volver al AdminHub</a></sc-if>
-      <div class="lbl">Admin Hub &nbsp;/&nbsp; Bootcamp Silicon Valley &nbsp;·&nbsp; <span title="Versión de este archivo" style="opacity:.6">v30-10 · 55</span></div>
+      <div class="lbl">Admin Hub &nbsp;/&nbsp; Bootcamp Silicon Valley &nbsp;·&nbsp; <span title="Versión de este archivo" style="opacity:.6">v30-10 · 56</span></div>
       <h1 style="margin:0;font-size:32px;font-weight:800;letter-spacing:-.01em;color:var(--ink)">Seguimiento Bootcamp Silicon Valley</h1>
       <div style="color:var(--mut);font-size:14px">Edición 8–12 marzo 2027 · una sola base de datos, cuatro pestañas</div>
     </div>
@@ -1059,6 +1059,13 @@ select.inp{cursor:pointer}
               <sc-for list="{{repDud}}" as="d" hint-placeholder-count="2"><div style="font-size:12.5px;line-height:1.4"><b>{{d.name}}</b> · {{d.why}}</div></sc-for>
             </div>
           </sc-if>
+          <sc-if value="{{repNoneAny}}" hint-placeholder-val="{{false}}">
+            <div style="font-size:12px;font-weight:800;color:var(--mut)">Sin coincidencia, no se tocan:</div>
+            <div style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;background:#fff">
+              <sc-for list="{{repNone}}" as="n" hint-placeholder-count="3"><div style="font-size:12.5px;line-height:1.4"><b>{{n.name}}</b> · {{n.why}}</div></sc-for>
+            </div>
+          </sc-if>
+          <div><button onClick="{{repCopy}}" style="background:#fff;color:#1D58C0;border:1.5px solid #1D58C0;border-radius:10px;padding:8px 14px;font-weight:800;font-size:13px">Copiar lista de pendientes</button></div>
         </sc-if>
         <label style="display:flex;flex-direction:column;gap:5px"><span class="lbl">Contraseña</span><input type="password" class="inp" aria-label="Contraseña para reponer contactos" value="{{repPwdVal}}" onChange="{{onRepPwd}}"></label>
         <sc-if value="{{repErr}}" hint-placeholder-val="{{false}}"><span style="font-size:12px;color:#B0203C;font-weight:700">{{repErr}}</span></sc-if>
@@ -1354,7 +1361,7 @@ const KV_KEYS = {
   adminhub_bootcamp_com_v2:  ['cs', 'obs', 'fact', 'roomNo'],
   adminhub_bootcamp_gest_v2: ['claims', 'nextClaim', 'moro', 'tasks', 'topics', 'nextT']
 };
-const APPV = 55;
+const APPV = 56;
 const KV_LEGACY = {adminhub_bootcamp_mkt_v2:'adminhub_bootcamp_mkt_v1', adminhub_bootcamp_adm_v2:'adminhub_bootcamp_adm_v1', adminhub_bootcamp_com_v2:'adminhub_bootcamp_com_v1', adminhub_bootcamp_gest_v2:'adminhub_bootcamp_gest_v1'};
 const DEVID = (() => { try { let d = localStorage.getItem('adminhub_bootcamp_dev'); if (!d) { d = Math.random().toString(36).slice(2, 8); localStorage.setItem('adminhub_bootcamp_dev', d); } return d; } catch (e) { return 'x' + Math.random().toString(36).slice(2, 6); } })();
 const blog = (e, o) => { try { const a = JSON.parse(localStorage.getItem('adminhub_bootcamp_log') || '[]'); a.push(Object.assign({t:new Date().toISOString().slice(11, 19), e}, o || {})); while (a.length > 120) a.shift(); localStorage.setItem('adminhub_bootcamp_log', JSON.stringify(a)); } catch (x) {} };
@@ -2852,6 +2859,9 @@ class Component extends DCLogic {
       repHas:!!s.repPrev, repNMatch:s.repPrev ? s.repPrev.rows.length : 0, repNDud:s.repPrev ? s.repPrev.dud.length : 0, repNNone:s.repPrev ? s.repPrev.none : 0, repNIlo:s.repPrev ? s.repPrev.nIlo : 0,
       repRows:s.repPrev ? s.repPrev.rows.slice(0, 300) : [], repRowsAny:!!s.repPrev && s.repPrev.rows.length > 0,
       repDud:s.repPrev ? s.repPrev.dud.slice(0, 100) : [], repDudAny:!!s.repPrev && s.repPrev.dud.length > 0,
+      repNone:s.repPrev ? s.repPrev.noneL.slice(0, 200) : [], repNoneAny:!!s.repPrev && s.repPrev.noneL.length > 0,
+      repPendTxt:s.repPrev ? ('Pendientes (' + (s.repPrev.dud.length + s.repPrev.noneL.length) + ')') : '',
+      repCopy:() => { const pv = s.repPrev; if (!pv) return; const t = pv.dud.concat(pv.noneL).map(x => x.name + ' · ' + x.why).join('\n'); doCopy(t); flash('Copiada la lista de ' + (pv.dud.length + pv.noneL.length) + ' leads pendientes'); },
       repBtnOff:!s.repPrev || s.repPrev.rows.length === 0 || !!s.repBusy,
       openRep:() => set({repOpen:true, repPwd:'', repErr:'', repPrev:null, repBusy:false}),
       closeRep:() => set({repOpen:false, repPwd:'', repErr:'', repPrev:null, repBusy:false}),
@@ -2867,19 +2877,19 @@ class Component extends DCLogic {
           const xl = {}; r.list.forEach(x => { const k = key(x.full); if (!k) return; (xl[k] = xl[k] || []).push(x); });
           const kc = {}; allLeads.forEach(l => { const k = key(l.full || l.name); if (k) kc[k] = (kc[k] || 0) + 1; });
           const ilo = allLeads.filter(l => eff(l) === 'Ilocalizado');
-          const rows = [], dud = []; let none = 0;
+          const rows = [], dud = [], noneL = []; let none = 0;
           ilo.forEach(l => {
             if (l.tel && l.email) return;
             const nm = l.full || l.name, k = key(nm), c = xl[k];
-            if (!k || !c) { none++; return; }
+            if (!k || !c) { none++; noneL.push({name:nm, why:'su nombre no está en el Excel'}); return; }
             if (kc[k] > 1) { dud.push({name:nm, why:'hay más de un lead con este nombre en la herramienta'}); return; }
             const tels = {}, mails = {}; c.forEach(x => { if (x.tel) tels[x.tel] = 1; if (x.email) mails[x.email] = 1; });
             if (Object.keys(tels).length > 1 || Object.keys(mails).length > 1) { dud.push({name:nm, why:'el Excel trae varios contactos distintos para este nombre'}); return; }
             const tel = l.tel ? '' : (Object.keys(tels)[0] || ''), email = l.email ? '' : (Object.keys(mails)[0] || '');
-            if (!tel && !email) { none++; return; }
+            if (!tel && !email) { none++; noneL.push({name:nm, why:'el Excel no trae teléfono ni email para él'}); return; }
             rows.push({id:l.id, name:nm, tel:tel || '—', email:email || '—', setTel:tel, setEmail:email});
           });
-          set({repBusy:false, repPrev:{file:f.name, rows, dud, none, nIlo:ilo.length}});
+          set({repBusy:false, repPrev:{file:f.name, rows, dud, none, noneL, nIlo:ilo.length}});
         } catch (err) { set({repBusy:false, repErr:'No he podido leer el archivo. Comprueba que es un Excel o CSV con una columna de nombre.'}); }
       },
       confirmRep:() => {
