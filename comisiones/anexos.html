@@ -68,6 +68,7 @@ canvas#bgc { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .tpl.on{border-style:solid}
 .tpl-dl{position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:8px;border:1.5px solid var(--c);background:#fff;color:var(--cd);font-size:17px;line-height:1;cursor:pointer;display:none;align-items:center;justify-content:center;padding:0;font-family:inherit}
 .tpl.on .tpl-dl{display:flex}
+.tpl-del{right:50px}
 .tpl-dl:hover{background:var(--c);color:#041C2E}
 .tpl .top2{display:flex;align-items:center;gap:8px}
 .rb{font-size:13px;font-weight:700;letter-spacing:.1em;background:var(--c);color:#041C2E;border-radius:999px;padding:5px 16px}
@@ -572,26 +573,43 @@ async function repaginarDesbordes(box,keepPorHijo){
     var disponiblePorHoja=ALTO_PAGINA_PX-huecoFijo;
     if(disponiblePorHoja<=0) continue; // caso extremo (cabecera/pie ya ocupan casi toda la hoja): dejarlo como está, mejor que romperlo
     var hijos=Array.from(article.children);
-    // 1ª pasada: medir TODO antes de mover nada (mover un hijo reflota a los siguientes y falsearía su posición)
-    var inicioArticulo=article.getBoundingClientRect().top;
-    var finesRelativos=hijos.map(function(hijo){ return hijo.getBoundingClientRect().bottom-inicioArticulo; });
-    // 2ª pasada: decidir en qué hijo corta cada hoja (un título con «mantener con el siguiente» no se queda solo al final de hoja)
     var usarKeep=keepValido; // si no cuadra el recuento con el DOM, no se toca nada
     var desp=desplazamientos[s];
     var esKeep=function(nodo,idx){return usarKeep&&!!keepPorHijo[desp+idx];};
-    var cortes=[], inicioIdx=0, inicioPos=0;
-    for(var h=0;h<hijos.length;h++){
-      if((finesRelativos[h]-inicioPos)>disponiblePorHoja && h>inicioIdx){
-        var corte=h;
-        while(corte>inicioIdx+1){
-          var q=corte-1;
-          if(esKeep(hijos[q],q)) corte--;
-          else if(hijos[q].tagName==='P'&&!hijos[q].textContent.trim()&&q-1>inicioIdx&&esKeep(hijos[q-1],q-1)) corte-=2; // título + línea en blanco: van juntos
-          else break;
+    // medir TODO antes de mover nada (mover un hijo reflota a los siguientes y falsearía su posición) y decidir en qué hijo corta
+    // cada hoja (un título con «mantener con el siguiente» no se queda solo al final de hoja)
+    var calcularCortes=function(){
+      var inicioArticulo=article.getBoundingClientRect().top;
+      var finesRelativos=hijos.map(function(hijo){ return hijo.getBoundingClientRect().bottom-inicioArticulo; });
+      var cortes=[], inicioIdx=0, inicioPos=0;
+      for(var h=0;h<hijos.length;h++){
+        if((finesRelativos[h]-inicioPos)>disponiblePorHoja && h>inicioIdx){
+          var corte=h;
+          while(corte>inicioIdx+1){
+            var q=corte-1;
+            if(esKeep(hijos[q],q)) corte--;
+            else if(hijos[q].tagName==='P'&&!hijos[q].textContent.trim()&&q-1>inicioIdx&&esKeep(hijos[q-1],q-1)) corte-=2; // título + línea en blanco: van juntos
+            else break;
+          }
+          cortes.push(corte);inicioIdx=corte;inicioPos=finesRelativos[corte-1];
+          h=corte-1;
         }
-        cortes.push(corte);inicioIdx=corte;inicioPos=finesRelativos[corte-1];
-        h=corte-1;
       }
+      return {cortes:cortes,cola:(finesRelativos[hijos.length-1]-inicioPos)/disponiblePorHoja};
+    };
+    var hijos=Array.from(article.children);
+    var calculo=calcularCortes(), cortes=calculo.cortes;
+    // Si la última hoja del bloque se queda con un resto pequeño (un párrafo suelto tras una tabla), en Word eso cabía en la hoja anterior:
+    // se comprime ligeramente el bloque (máx. ~12 %) hasta que quepa una hoja menos.
+    if(cortes.length>=1&&calculo.cola<=0.15){
+      var anchoArt=article.getBoundingClientRect().width, resuelto=false;
+      [0.97,0.95,0.93,0.91,0.89].forEach(function(f){
+        if(resuelto)return;
+        article.style.zoom=String(f);article.style.width=(anchoArt/f)+'px';
+        var c2=calcularCortes();
+        if(c2.cortes.length<cortes.length){cortes=c2.cortes;resuelto=true;}
+      });
+      if(!resuelto){article.style.zoom='';article.style.width='';}
     }
     // mover los nodos reales (nunca clonarlos: evita duplicar firmas/ids)
     var nuevasSecciones=[], articuloActual=article, k=0;
@@ -964,6 +982,7 @@ async function openModal(m){
     var inp=el('input',{type:'file',accept:'.docx',style:'display:none',onchange:function(){if(inp.files[0])uploadTpl(m,sl,inp.files[0]);inp.value='';}});
     tp.querySelector('#tpls').appendChild(el('div',{class:'tpl',id:'tpl_'+sl.key},[
       el('button',{class:'tpl-dl',title:'Descargar la plantilla '+sl.label,'aria-label':'Descargar la plantilla '+sl.label,text:'⬇',onclick:function(){descargarTpl(m,sl);}}),
+      el('button',{class:'tpl-dl tpl-del',title:'Borrar la plantilla '+sl.label,'aria-label':'Borrar la plantilla '+sl.label,text:'🗑',onclick:function(){askPass(function(){borrarTpl(m,sl);});}}),
       el('div',{class:'top2'},[el('span',{class:'rb',text:sl.label})]),
       el('div',{class:'info',id:'st_'+sl.key}),
       el('button',{class:'abtn',text:'Cargar '+sl.label,onclick:function(){askPass(function(){inp.click();});}}),
@@ -1690,6 +1709,20 @@ async function getTpl(mid,key){
   tplCache[k]={upd:upd,buf:b64ToBuf(rec.b64)};
   return tplCache[k].buf;
 }
+async function borrarTpl(m,sl){
+  var d=idx[m.id]&&idx[m.id][sl.key];
+  if(!d){toast('No hay plantilla cargada en '+sl.label);return;}
+  if(!confirm('¿Borrar la plantilla '+sl.label+' de '+marcaLabel(m)+' ('+d.name+')?\nLas filas que la usen dejarán de poder generar su anexo hasta que cargues otra.'))return;
+  try{
+    var fresh=(await kvGet(IDX_KEY))||{};
+    if(fresh[m.id])delete fresh[m.id][sl.key];
+    await kvSet(IDX_KEY,fresh);idx=fresh;
+    await kvSet(tplKey(m.id,sl.key),{name:'',updated:'',b64:''}); // libera el contenido guardado
+    delete tplCache[m.id+'_'+sl.key];
+    renderSlots();renderRows();
+    toast('Plantilla '+sl.label+' borrada');
+  }catch(e){toast('No se pudo borrar la plantilla: '+e.message);}
+}
 async function descargarTpl(m,sl){
   var d=idx[m.id]&&idx[m.id][sl.key];
   if(!d){toast('Todavía no hay plantilla cargada en '+sl.label);return;}
@@ -2133,6 +2166,38 @@ async function keepNextPorHijo(buf){ // un booleano por cada párrafo/tabla de p
     return out;
   }catch(e){return [];}
 }
+/* Al imprimir, docx-preview no sabe numerar las hojas (pone «1» en todas): se quitan los campos PAGE / NUMPAGES de cabeceras y pies. */
+async function quitarNumeroPagina(buf){
+  try{
+    var z=await JSZip.loadAsync(buf), cambios=0, nombres=Object.keys(z.files).filter(function(n){return /^word\/(footer|header)\d*\.xml$/.test(n);});
+    for(var i=0;i<nombres.length;i++){
+      var x=await z.file(nombres[i]).async('string'), orig=x;
+      x=x.replace(/<w:fldSimple\b[^>]*w:instr="[^"]*\b(?:PAGE|NUMPAGES)\b[^"]*"[^>]*>[\s\S]*?<\/w:fldSimple>/g,'');
+      var runs=[], re=/<w:r\b[^>]*>[\s\S]*?<\/w:r>/g, m;
+      while((m=re.exec(x)))runs.push({ini:m.index,fin:m.index+m[0].length,t:m[0]});
+      // se vacía solo el RESULTADO del campo (lo que hay entre «separate» y «end»); la estructura del campo no se toca
+      var pila=[], vaciar=[], dentro=null;
+      runs.forEach(function(r,k){
+        if(/<w:fldChar[^>]*w:fldCharType="begin"/.test(r.t))pila.push({instr:'',sep:false,res:[]});
+        var f=pila[pila.length-1];
+        if(f&&/<w:instrText/.test(r.t))f.instr+=(r.t.match(/<w:instrText[^>]*>([^<]*)/)||[])[1]||'';
+        if(f&&f.sep&&!/<w:fldChar/.test(r.t))f.res.push(k);
+        if(/<w:fldChar[^>]*w:fldCharType="separate"/.test(r.t)&&f)f.sep=true;
+        if(/<w:fldChar[^>]*w:fldCharType="end"/.test(r.t)&&pila.length){
+          var g=pila.pop();
+          if(/\b(PAGE|NUMPAGES)\b/.test(g.instr))g.res.forEach(function(q){vaciar.push(q);});
+        }
+      });
+      vaciar.sort(function(a,b){return b-a;}).forEach(function(k){
+        var r=runs[k], nuevo=r.t.replace(/(<w:t\b[^>]*>)[^<]*(<\/w:t>)/g,'$1$2');
+        x=x.slice(0,r.ini)+nuevo+x.slice(r.fin);
+      });
+      if(x!==orig){z.file(nombres[i],x);cambios++;}
+    }
+    if(!cambios)return buf;
+    return await z.generateAsync({type:'arraybuffer',compression:'DEFLATE'});
+  }catch(e){return buf;}
+}
 async function printRows(list){
   if(!list.length){toast('Selecciona al menos una fila');return;}
   if(!window.docx||!docx.renderAsync){toast('No se ha cargado el visor para imprimir. Usa Descargar e imprime desde Word.');return;}
@@ -2141,6 +2206,7 @@ async function printRows(list){
   var root=$('printRoot');root.innerHTML='';
   for(var i=0;i<res.ok.length;i++){
     res.ok[i].buf=await congelarNumeracion(res.ok[i].buf);
+    res.ok[i].buf=await quitarNumeroPagina(res.ok[i].buf);
     var sizes=await extractShapeSizes(res.ok[i].buf);
     var firstBox=null, selectorContadorPrevio=':root';
     for(var c=0;c<COPIAS_POR_COLABORADOR;c++){
