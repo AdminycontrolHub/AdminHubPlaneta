@@ -56,7 +56,7 @@ select.inp{cursor:pointer}
     </div></sc-if>
     <div style="display:flex;flex-direction:column;gap:6px">
       <sc-if value="{{fromHub}}" hint-placeholder-val="{{true}}"><a href="../index.html" style="align-self:flex-start;display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--inpline);border-radius:10px;padding:7px 13px;color:var(--ink);font-weight:700;font-size:13px;text-decoration:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>Volver al AdminHub</a></sc-if>
-      <div class="lbl">Admin Hub &nbsp;/&nbsp; Bootcamp Silicon Valley &nbsp;·&nbsp; <span title="Versión de este archivo" style="opacity:.6">v30-10 · 53</span></div>
+      <div class="lbl">Admin Hub &nbsp;/&nbsp; Bootcamp Silicon Valley &nbsp;·&nbsp; <span title="Versión de este archivo" style="opacity:.6">v30-10 · 55</span></div>
       <h1 style="margin:0;font-size:32px;font-weight:800;letter-spacing:-.01em;color:var(--ink)">Seguimiento Bootcamp Silicon Valley</h1>
       <div style="color:var(--mut);font-size:14px">Edición 8–12 marzo 2027 · una sola base de datos, cuatro pestañas</div>
     </div>
@@ -533,6 +533,7 @@ select.inp{cursor:pointer}
           <button onClick="{{openHist}}" style="background:#fff;color:var(--com);border:1.5px solid var(--com);border-radius:10px;padding:10px 16px;font-weight:800;font-size:14px">Histórico</button>
           <sc-if value="{{unlocked}}" hint-placeholder-val="{{true}}"><button onClick="{{openCyc}}" style="background:#1B2150;color:#fff;border:0;border-radius:10px;padding:11px 16px;font-weight:800;font-size:14px">Cerrar ciclo</button></sc-if>
           <sc-if value="{{unlocked}}" hint-placeholder-val="{{true}}"><button onClick="{{openLimp}}" style="background:#fff;color:#1B2150;border:1.5px solid #1B2150;border-radius:10px;padding:10px 16px;font-weight:800;font-size:14px">Limpiar contactos</button></sc-if>
+          <sc-if value="{{unlocked}}" hint-placeholder-val="{{true}}"><button onClick="{{openRep}}" style="background:#fff;color:#1D58C0;border:1.5px solid #1D58C0;border-radius:10px;padding:10px 16px;font-weight:800;font-size:14px">Reponer contactos (Ilocalizado)</button></sc-if>
         </div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:10px">
@@ -1027,6 +1028,47 @@ select.inp{cursor:pointer}
       </div>
     </div>
   </sc-if>
+  <sc-if value="{{repOpen}}" hint-placeholder-val="{{false}}">
+    <div style="position:fixed;inset:0;background:rgba(27,33,80,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:58">
+      <div role="dialog" aria-label="Reponer contactos" style="background:#fff;color:var(--ink);border-radius:20px;width:100%;max-width:640px;max-height:94vh;overflow:auto;padding:26px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(40,50,120,.3)">
+        <div>
+          <div class="lbl">Administración comercial · acción temporal</div>
+          <h2 style="margin:4px 0 0;font-size:22px;font-weight:800">Reponer contactos de Ilocalizado</h2>
+          <div style="color:var(--mut);font-size:13px;margin-top:6px;line-height:1.5">Sube el Excel con los teléfonos y emails. Solo se rellenan teléfono y email vacíos de leads que estén en «Ilocalizado» y cuyo nombre coincida exactamente. Estados, comentarios y el resto de datos no se tocan, y no se crea ni se borra ningún lead.</div>
+        </div>
+        <label style="position:relative;display:block;border:2px dashed var(--inpline);border-radius:12px;padding:16px;text-align:center;font-weight:700;font-size:13px;color:var(--mut);background:var(--inner)">
+          {{repFileLbl}}
+          <input type="file" accept=".xlsx,.xls,.csv" aria-label="Elegir el Excel con los contactos" onChange="{{onRepFile}}" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
+        </label>
+        <sc-if value="{{repHas}}" hint-placeholder-val="{{false}}">
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <span class="chip" style="background:#DDF5E6;color:#176B3A">{{repNMatch}} se rellenarán</span>
+            <span class="chip" style="background:#FFF1D6;color:#8A5A00">{{repNDud}} dudosos (no se tocan)</span>
+            <span class="chip" style="background:#E7EAF5;color:#4B5578">{{repNNone}} sin coincidencia</span>
+            <span class="chip" style="background:#ECE6FC;color:#4A31A8">{{repNIlo}} leads en Ilocalizado</span>
+          </div>
+          <sc-if value="{{repRowsAny}}" hint-placeholder-val="{{true}}">
+            <div style="font-size:12px;font-weight:800;color:var(--mut)">Se rellenarán:</div>
+            <div style="max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;background:var(--inner)">
+              <sc-for list="{{repRows}}" as="r" hint-placeholder-count="4"><div style="font-size:12.5px;line-height:1.4"><b>{{r.name}}</b> · {{r.tel}} · {{r.email}}</div></sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{repDudAny}}" hint-placeholder-val="{{false}}">
+            <div style="font-size:12px;font-weight:800;color:#8A5A00">Dudosos, no se tocan:</div>
+            <div style="max-height:120px;overflow:auto;border:1px solid #F3DDA8;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;background:#FFFAEE">
+              <sc-for list="{{repDud}}" as="d" hint-placeholder-count="2"><div style="font-size:12.5px;line-height:1.4"><b>{{d.name}}</b> · {{d.why}}</div></sc-for>
+            </div>
+          </sc-if>
+        </sc-if>
+        <label style="display:flex;flex-direction:column;gap:5px"><span class="lbl">Contraseña</span><input type="password" class="inp" aria-label="Contraseña para reponer contactos" value="{{repPwdVal}}" onChange="{{onRepPwd}}"></label>
+        <sc-if value="{{repErr}}" hint-placeholder-val="{{false}}"><span style="font-size:12px;color:#B0203C;font-weight:700">{{repErr}}</span></sc-if>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+          <button onClick="{{closeRep}}" style="background:#fff;border:1px solid var(--inpline);border-radius:10px;padding:10px 16px;font-weight:700;font-size:14px">Cancelar</button>
+          <button onClick="{{confirmRep}}" disabled="{{repBtnOff}}" style="background:#1D58C0;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:800;font-size:14px">Reponer contactos</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
   <sc-if value="{{histOpen}}" hint-placeholder-val="{{false}}">
     <div style="position:fixed;inset:0;background:{{histBg}};display:flex;align-items:center;justify-content:center;padding:20px;z-index:57">
       <div role="dialog" aria-label="Histórico de ciclos" style="background:#fff;color:var(--ink);border-radius:20px;width:100%;max-width:900px;max-height:94vh;overflow:auto;padding:26px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(40,50,120,.3)">
@@ -1312,7 +1354,7 @@ const KV_KEYS = {
   adminhub_bootcamp_com_v2:  ['cs', 'obs', 'fact', 'roomNo'],
   adminhub_bootcamp_gest_v2: ['claims', 'nextClaim', 'moro', 'tasks', 'topics', 'nextT']
 };
-const APPV = 54;
+const APPV = 55;
 const KV_LEGACY = {adminhub_bootcamp_mkt_v2:'adminhub_bootcamp_mkt_v1', adminhub_bootcamp_adm_v2:'adminhub_bootcamp_adm_v1', adminhub_bootcamp_com_v2:'adminhub_bootcamp_com_v1', adminhub_bootcamp_gest_v2:'adminhub_bootcamp_gest_v1'};
 const DEVID = (() => { try { let d = localStorage.getItem('adminhub_bootcamp_dev'); if (!d) { d = Math.random().toString(36).slice(2, 8); localStorage.setItem('adminhub_bootcamp_dev', d); } return d; } catch (e) { return 'x' + Math.random().toString(36).slice(2, 6); } })();
 const blog = (e, o) => { try { const a = JSON.parse(localStorage.getItem('adminhub_bootcamp_log') || '[]'); a.push(Object.assign({t:new Date().toISOString().slice(11, 19), e}, o || {})); while (a.length > 120) a.shift(); localStorage.setItem('adminhub_bootcamp_log', JSON.stringify(a)); } catch (x) {} };
@@ -2805,6 +2847,60 @@ class Component extends DCLogic {
       openLimp:() => set({limpOpen:true, limpPwd:'', limpErr:''}),
       closeLimp:() => set({limpOpen:false, limpPwd:'', limpErr:''}),
       onLimpPwd:(e) => set({limpPwd:e.target.value, limpErr:''}),
+      repOpen:!!s.repOpen, repBusy:!!s.repBusy, repErr:s.repErr || '', repPwdVal:s.repPwd || '',
+      repFileLbl:s.repBusy ? 'Leyendo el archivo…' : (s.repPrev ? 'Archivo cargado: ' + s.repPrev.file + ' · pulsa para cambiarlo' : 'Pulsa o arrastra aquí el Excel (.xlsx, .xls o .csv)'),
+      repHas:!!s.repPrev, repNMatch:s.repPrev ? s.repPrev.rows.length : 0, repNDud:s.repPrev ? s.repPrev.dud.length : 0, repNNone:s.repPrev ? s.repPrev.none : 0, repNIlo:s.repPrev ? s.repPrev.nIlo : 0,
+      repRows:s.repPrev ? s.repPrev.rows.slice(0, 300) : [], repRowsAny:!!s.repPrev && s.repPrev.rows.length > 0,
+      repDud:s.repPrev ? s.repPrev.dud.slice(0, 100) : [], repDudAny:!!s.repPrev && s.repPrev.dud.length > 0,
+      repBtnOff:!s.repPrev || s.repPrev.rows.length === 0 || !!s.repBusy,
+      openRep:() => set({repOpen:true, repPwd:'', repErr:'', repPrev:null, repBusy:false}),
+      closeRep:() => set({repOpen:false, repPwd:'', repErr:'', repPrev:null, repBusy:false}),
+      onRepPwd:(e) => set({repPwd:e.target.value, repErr:''}),
+      onRepFile:async (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        set({repBusy:true, repErr:'', repPrev:null});
+        try {
+          const r = await parseLeadFile(f);
+          if (r.err) { set({repBusy:false, repErr:r.err}); return; }
+          const key = (t) => nz(t).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean).sort().join(' ');
+          const xl = {}; r.list.forEach(x => { const k = key(x.full); if (!k) return; (xl[k] = xl[k] || []).push(x); });
+          const kc = {}; allLeads.forEach(l => { const k = key(l.full || l.name); if (k) kc[k] = (kc[k] || 0) + 1; });
+          const ilo = allLeads.filter(l => eff(l) === 'Ilocalizado');
+          const rows = [], dud = []; let none = 0;
+          ilo.forEach(l => {
+            if (l.tel && l.email) return;
+            const nm = l.full || l.name, k = key(nm), c = xl[k];
+            if (!k || !c) { none++; return; }
+            if (kc[k] > 1) { dud.push({name:nm, why:'hay más de un lead con este nombre en la herramienta'}); return; }
+            const tels = {}, mails = {}; c.forEach(x => { if (x.tel) tels[x.tel] = 1; if (x.email) mails[x.email] = 1; });
+            if (Object.keys(tels).length > 1 || Object.keys(mails).length > 1) { dud.push({name:nm, why:'el Excel trae varios contactos distintos para este nombre'}); return; }
+            const tel = l.tel ? '' : (Object.keys(tels)[0] || ''), email = l.email ? '' : (Object.keys(mails)[0] || '');
+            if (!tel && !email) { none++; return; }
+            rows.push({id:l.id, name:nm, tel:tel || '—', email:email || '—', setTel:tel, setEmail:email});
+          });
+          set({repBusy:false, repPrev:{file:f.name, rows, dud, none, nIlo:ilo.length}});
+        } catch (err) { set({repBusy:false, repErr:'No he podido leer el archivo. Comprueba que es un Excel o CSV con una columna de nombre.'}); }
+      },
+      confirmRep:() => {
+        if (s.repPwd !== 'AdminHub') { set({repErr:'Contraseña incorrecta'}); return; }
+        const pv = s.repPrev; if (!pv || !pv.rows.length) return;
+        const iloNow = {}; allLeads.forEach(l => { if (eff(l) === 'Ilocalizado') iloNow[l.id] = 1; });
+        const map = {}; pv.rows.forEach(r => { map[r.id] = r; });
+        let nDone = 0;
+        const added = s.added.map(a => {
+          const r = map[a.id];
+          if (!r || !iloNow[a.id]) return a;
+          const tel = (!a.tel && r.setTel) ? r.setTel : a.tel, email = (!a.email && r.setEmail) ? r.setEmail : a.email;
+          if (tel === a.tel && email === a.email) return a;
+          nDone++;
+          return Object.assign({}, a, {tel, email});
+        });
+        if (added.length !== s.added.length) { set({repErr:'Se ha cancelado: el número de leads no coincide.'}); return; }
+        if (!nDone) { set({repOpen:false, repPwd:'', repErr:'', repPrev:null, toast:'No había nada que reponer (los leads ya tienen contacto o han cambiado de estado).', toastTo:role}); return; }
+        blog('reponer-contactos', {n:nDone});
+        set({added, repOpen:false, repPwd:'', repErr:'', repPrev:null, toast:'Contactos repuestos en ' + nDone + ' leads de Ilocalizado.', toastTo:role});
+      },
       confirmLimp:() => {
         if (s.limpPwd !== 'AdminHub') { set({limpErr:'Contraseña incorrecta'}); return; }
         const ids = {}; allLeads.forEach(l => { if (!limpKeepIt(l)) ids[l.id] = 1; });
