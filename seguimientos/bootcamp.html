@@ -532,6 +532,7 @@ select.inp{cursor:pointer}
           <button onClick="{{openExport}}" style="background:var(--com);color:#fff;border:0;border-radius:10px;padding:11px 16px;font-weight:800;font-size:14px">Exportar resumen</button>
           <button onClick="{{openHist}}" style="background:#fff;color:var(--com);border:1.5px solid var(--com);border-radius:10px;padding:10px 16px;font-weight:800;font-size:14px">Histórico</button>
           <sc-if value="{{unlocked}}" hint-placeholder-val="{{true}}"><button onClick="{{openCyc}}" style="background:#1B2150;color:#fff;border:0;border-radius:10px;padding:11px 16px;font-weight:800;font-size:14px">Cerrar ciclo</button></sc-if>
+          <sc-if value="{{unlocked}}" hint-placeholder-val="{{true}}"><button onClick="{{openLimp}}" style="background:#fff;color:#1B2150;border:1.5px solid #1B2150;border-radius:10px;padding:10px 16px;font-weight:800;font-size:14px">Limpiar contactos</button></sc-if>
         </div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:10px">
@@ -1003,6 +1004,30 @@ select.inp{cursor:pointer}
       </div>
     </div>
   </sc-if>
+  <sc-if value="{{limpOpen}}" hint-placeholder-val="{{false}}">
+    <div style="position:fixed;inset:0;background:rgba(27,33,80,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:58">
+      <div role="dialog" aria-label="Limpiar contactos" style="background:#fff;color:var(--ink);border-radius:20px;width:100%;max-width:520px;max-height:94vh;overflow:auto;padding:26px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(40,50,120,.3)">
+        <div>
+          <div class="lbl">Administración comercial</div>
+          <h2 style="margin:4px 0 0;font-size:22px;font-weight:800">Limpiar contactos</h2>
+          <div style="color:var(--mut);font-size:13px;margin-top:6px;line-height:1.5">Se borrarán el teléfono y el email de los leads que no estén en «Aceptado» ni «Aceptada cerrada». Los leads, sus estados, comentarios y el resto de datos no se tocan. No se puede deshacer.</div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <span class="chip" style="background:#ECE6FC;color:#4A31A8">{{limpTotal}} leads con contacto</span>
+          <span class="chip" style="background:#FDECEF;color:#B0203C">{{limpClean}} se limpiarán</span>
+          <span class="chip" style="background:#DDF5E6;color:#176B3A">{{limpKeep}} se conservan</span>
+        </div>
+        <div style="font-size:13px;color:var(--ink);line-height:1.5"><b>Se limpiarán por estado:</b> {{limpBreak}}</div>
+        <button onClick="{{onLimpKeepNC}}" style="align-self:flex-start;background:#fff;border:1px solid var(--inpline);border-radius:10px;padding:9px 14px;font-weight:700;font-size:13px;cursor:pointer">{{limpKeepNCLbl}}</button>
+        <label style="display:flex;flex-direction:column;gap:5px"><span class="lbl">Contraseña</span><input type="password" class="inp" aria-label="Contraseña para limpiar contactos" value="{{limpPwdVal}}" onChange="{{onLimpPwd}}"></label>
+        <sc-if value="{{limpErr}}" hint-placeholder-val="{{false}}"><span style="font-size:12px;color:#B0203C;font-weight:700">{{limpErr}}</span></sc-if>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+          <button onClick="{{closeLimp}}" style="background:#fff;border:1px solid var(--inpline);border-radius:10px;padding:10px 16px;font-weight:700;font-size:14px">Cancelar</button>
+          <button onClick="{{confirmLimp}}" disabled="{{limpBtnOff}}" style="background:#D32F4B;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:800;font-size:14px">Limpiar contactos</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
   <sc-if value="{{histOpen}}" hint-placeholder-val="{{false}}">
     <div style="position:fixed;inset:0;background:{{histBg}};display:flex;align-items:center;justify-content:center;padding:20px;z-index:57">
       <div role="dialog" aria-label="Histórico de ciclos" style="background:#fff;color:var(--ink);border-radius:20px;width:100%;max-width:900px;max-height:94vh;overflow:auto;padding:26px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(40,50,120,.3)">
@@ -1288,7 +1313,7 @@ const KV_KEYS = {
   adminhub_bootcamp_com_v2:  ['cs', 'obs', 'fact', 'roomNo'],
   adminhub_bootcamp_gest_v2: ['claims', 'nextClaim', 'moro', 'tasks', 'topics', 'nextT']
 };
-const APPV = 53;
+const APPV = 54;
 const KV_LEGACY = {adminhub_bootcamp_mkt_v2:'adminhub_bootcamp_mkt_v1', adminhub_bootcamp_adm_v2:'adminhub_bootcamp_adm_v1', adminhub_bootcamp_com_v2:'adminhub_bootcamp_com_v1', adminhub_bootcamp_gest_v2:'adminhub_bootcamp_gest_v1'};
 const DEVID = (() => { try { let d = localStorage.getItem('adminhub_bootcamp_dev'); if (!d) { d = Math.random().toString(36).slice(2, 8); localStorage.setItem('adminhub_bootcamp_dev', d); } return d; } catch (e) { return 'x' + Math.random().toString(36).slice(2, 6); } })();
 const blog = (e, o) => { try { const a = JSON.parse(localStorage.getItem('adminhub_bootcamp_log') || '[]'); a.push(Object.assign({t:new Date().toISOString().slice(11, 19), e}, o || {})); while (a.length > 120) a.shift(); localStorage.setItem('adminhub_bootcamp_log', JSON.stringify(a)); } catch (x) {} };
@@ -1898,6 +1923,12 @@ class Component extends DCLogic {
       return {asesor:cur, asesOpts:((ASESORES.concat(ASES_EXTRA)).indexOf(cur) < 0 && cur ? ASESORES.concat(ASES_EXTRA, [cur]) : ASESORES.concat(ASES_EXTRA)).map(a => ({v:a, label:a, sel:cur === a})), onAses:(e) => { const o = Object.assign({}, s.asesores); o[id] = e.target.value; set({asesores:o}); }};
     };
     // contador de plazas: cuenta personas (una pareja doble solo suma 2 cuando los dos están aceptados)
+    const limpKeepNC = !!s.limpKeepNC;
+    const limpKeepIt = (l) => { const e = eff(l); return e === 'Aceptado' || e === 'Aceptada cerrada' || (limpKeepNC && e === 'No contactado'); };
+    const limpWith = allLeads.filter(l => l.tel || l.email);
+    const limpDo = limpWith.filter(l => !limpKeepIt(l));
+    const limpBrk = {}; limpDo.forEach(l => { const e = eff(l); limpBrk[e] = (limpBrk[e] || 0) + 1; });
+    const limpBrkTxt = Object.keys(limpBrk).map(e => e + ': ' + limpBrk[e]).join(' · ') || 'nada que limpiar';
     const accLeads = allLeads.filter(l => eff(l) === 'Aceptada cerrada');
     let personasAc = 0, parejasPend = 0;
     accLeads.forEach(l => {
@@ -2772,6 +2803,19 @@ class Component extends DCLogic {
       cycBtn:s.cycBusy ? 'Guardando…' : 'Cerrar ciclo y poner a 0',
       openCyc:() => set({cycOpen:true, cycPwd:'', cycErr:'', cycBusy:false}),
       closeCyc:() => set({cycOpen:false, cycPwd:'', cycErr:''}),
+      limpOpen:!!s.limpOpen, limpTotal:limpWith.length, limpClean:limpDo.length, limpKeep:limpWith.length - limpDo.length, limpBreak:limpBrkTxt, limpPwdVal:s.limpPwd || '', limpErr:s.limpErr || '', limpKeepNCLbl:(limpKeepNC ? '\u2611' : '\u2610') + ' Conservar también los «No contactado»', limpBtnOff:limpDo.length === 0,
+      openLimp:() => set({limpOpen:true, limpPwd:'', limpErr:''}),
+      closeLimp:() => set({limpOpen:false, limpPwd:'', limpErr:''}),
+      onLimpPwd:(e) => set({limpPwd:e.target.value, limpErr:''}),
+      onLimpKeepNC:() => set({limpKeepNC:!limpKeepNC}),
+      confirmLimp:() => {
+        if (s.limpPwd !== 'AdminHub') { set({limpErr:'Contraseña incorrecta'}); return; }
+        const ids = {}; allLeads.forEach(l => { if (!limpKeepIt(l)) ids[l.id] = 1; });
+        const nDone = limpDo.length;
+        const added = s.added.map(a => (ids[a.id] && (a.tel || a.email)) ? Object.assign({}, a, {tel:'', email:''}) : a);
+        const cs = Object.assign({}, s.cs); Object.keys(cs).forEach(id => { const c = cs[id]; if (ids[id] && c && c.data && (c.data.tel || c.data.email)) cs[id] = Object.assign({}, c, {data:Object.assign({}, c.data, {tel:'', email:''})}); });
+        set({added, cs, limpOpen:false, limpPwd:'', limpErr:'', toast:'Contactos eliminados de ' + nDone + ' leads.', toastTo:role});
+      },
       onCycName:(e) => set({cycName:e.target.value}),
       onCycPwd:(e) => set({cycPwd:e.target.value, cycErr:''}),
       confirmCyc:async () => {
